@@ -39,9 +39,13 @@ func New(exe, dir string) (*Launcher, error) {
 func (la *Launcher) Close() error { return la.l.Close() }
 
 // Core returns the path of the core's binary beside the app's, or in the
-// macOS bundle's Resources.
+// macOS bundle's Resources: where the app's resources are. A link to the
+// app, as /usr/bin's to /opt, is followed.
 func Core() string {
 	self, _ := os.Executable()
+	if real, err := filepath.EvalSymlinks(self); err == nil {
+		self = real
+	}
 	dir := filepath.Dir(self)
 	name := "tsudoku-core"
 	if filepath.Ext(self) == ".exe" {
