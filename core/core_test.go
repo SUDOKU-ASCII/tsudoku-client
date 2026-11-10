@@ -1,0 +1,145 @@
+package core
+
+import (
+	"net/netip"
+	"slices"
+	"strconv"
+	"testing"
+
+	"golang.org/x/net/dns/dnsmessage"
+)
+
+func TestFakeIPs(t *testing.T) {
+	f := newFakeIPs(nil)
+	a, b := f.addr("a.example"), f.addr("b.example")
+	if a == b || !fakeNet.Contains(a) || a == fakeNet.Addr() {
+		t.Fatalf("addresses %v %v", a, b)
+	}
+	if f.addr("a.example") != a {
+		t.Fatal("a name's address changed")
+	}
+	if n, fake := f.name(a); n != "a.example" || !fake {
+		t.Fatalf("name(%v) = %q, %v", a, n, fake)
+	}
+	if n, fake := f.name(netip.MustParseAddr("198.18.200.1")); n != "" || !fake {
+		t.Fatal("an unused fake address named something")
+	}
+	if _, fake := f.name(netip.MustParseAddr("1.1.1.1")); fake {
+		t.Fatal("a real address taken as fake")
+	}
+	// A successor keeps the names, and gives the next.
+	h := f.export()
+	if len(h.Names) != 3 {
+		t.Fatalf("exported %d names, want the 3 up to the last used", len(h.Names))
+	}
+	g := newFakeIPs(h)
+	if n, _ := g.name(b); n != "b.example" || g.addr("c.example") == a || g.addr("c.example") == b {
+		t.Fatal("the successor lost the pool")
+	}
+	// Round: the oldest name loses its address.
+	for i := range fakeSize {
+		f.addr(strconv.Itoa(i) + ".example")
+	}
+	if n, _ := f.name(a); n == "a.example" {
+		t.Fatal("the pool did not come round")
+	}
+	if len(f.addrs) >= fakeSize {
+		t.Fatalf("%d names kept", len(f.addrs))
+	}
+}
+
+func ask(t *testing.T, name string, typ dnsmessage.Type) []byte {
+	b := dnsmessage.NewBuilder(nil, dnsmessage.Header{ID: 7, RecursionDesired: true})
+	b.StartQuestions()
+	b.Question(dnsmessage.Question{Name: dnsmessage.MustNewName(name), Type: typ, Class: dnsmessage.ClassINET})
+	m, err := b.Finish()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+func parse(t *testing.T, m []byte) (dnsmessage.Header, []dnsmessage.Resource) {
+	var p dnsmessage.Parser
+	h, err := p.Start(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.SkipAllQuestions()
+	rs, err := p.AllAnswers()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return h, rs
+}
+
+func TestDNSAnswer(t *testing.T) {
+	d := &dnsServer{fake: newFakeIPs(nil)}
+	resp, _, _ := d.answer(ask(t, "Example.COM.", dnsmessage.TypeA))
+	h, rs := parse(t, resp)
+	if h.ID != 7 || !h.Response || h.RCode != dnsmessage.RCodeSuccess || len(rs) != 1 {
+		t.Fatalf("A: %+v %v", h, rs)
+	}
+	ip := netip.AddrFrom4(rs[0].Body.(*dnsmessage.AResource).A)
+	if n, _ := d.fake.name(ip); n != "example.com" || rs[0].Header.TTL != fakeTTL {
+		t.Fatalf("A: %v names %q", ip, n)
+	}
+	for _, typ := range []dnsmessage.Type{dnsmessage.TypeAAAA, dnsmessage.TypeHTTPS} {
+		resp, _, _ := d.answer(ask(t, "example.com.", typ))
+		if h, rs := parse(t, resp); h.RCode != dnsmessage.RCodeSuccess || len(rs) != 0 {
+			t.Fatalf("%v: want no data, got %v %v", typ, h.RCode, rs)
+		}
+	}
+	// The fake address's reverse name gives the name back.
+	b := ip.As4()
+	rev := []byte{}
+	for i := 3; i >= 0; i-- {
+		rev = append(rev, []byte(netip.AddrFrom4([4]byte{0, 0, 0, b[i]}).String()[6:]+".")...)
+	}
+	resp, _, _ = d.answer(ask(t, string(rev)+"in-addr.arpa.", dnsmessage.TypePTR))
+	if _, rs := parse(t, resp); len(rs) != 1 || rs[0].Body.(*dnsmessage.PTRResource).PTR.String() != "example.com." {
+		t.Fatalf("PTR: %v", rs)
+	}
+	// Local names and private reverse names go to the local network,
+	// others to DoH.
+	for name, want := range map[string]bool{"printer.local.": true, "nas.": true, "1.1.168.192.in-addr.arpa.": true,
+		"1.1.1.1.in-addr.arpa.": false} {
+		typ := dnsmessage.TypeA
+		if len(name) > 12 {
+			typ = dnsmessage.TypePTR
+		}
+		resp, q, local := d.answer(ask(t, name, typ))
+		if resp != nil || q == nil || local != want {
+			t.Errorf("%s: answered %v, local %v", name, resp != nil, local)
+		}
+	}
+	if resp, q, _ := d.answer([]byte{1, 2, 3}); resp != nil || q != nil {
+		t.Fatal("garbage answered")
+	}
+}
+
+func TestReverseAddr(t *testing.T) {
+	for name, want := range map[string]string{
+		"4.3.2.1.in-addr.arpa": "1.2.3.4",
+		"b.a.9.8.7.6.5.0.4.0.0.0.3.0.0.0.2.0.0.0.1.0.0.0.0.0.0.0.1.2.3.4.ip6.arpa": "4321:0:1:2:3:4:567:89ab",
+		"3.2.1.in-addr.arpa": "", "x.3.2.1.in-addr.arpa": "", "example.com": "",
+	} {
+		ip, ok := reverseAddr(name)
+		if ok != (want != "") || ok && ip != netip.MustParseAddr(want) {
+			t.Errorf("%s: %v %v, want %q", name, ip, ok, want)
+		}
+	}
+}
+
+func TestNameservers(t *testing.T) {
+	resolv := "# comment\nnameserver 192.168.1.1\nnameserver 127.0.0.53\nnameserver fe80::1%en0\nnameserver 192.168.1.1\nnameserver 172.19.0.2\n"
+	got := nameservers([]byte(resolv), "nameserver")
+	if !slices.Equal(got, []netip.Addr{netip.MustParseAddr("192.168.1.1"), netip.MustParseAddr("fe80::1%en0")}) {
+		t.Errorf("resolv.conf: %v", got)
+	}
+	scutil := "resolver #1\n  nameserver[0] : 10.0.0.1\n  nameserver[1] : 198.18.0.5\n  if_index : 14 (en0)\n"
+	got = nameservers([]byte(scutil), "nameserver")
+	if !slices.Equal(got, []netip.Addr{netip.MustParseAddr("10.0.0.1")}) {
+		t.Errorf("scutil: %v", got)
+	}
+}

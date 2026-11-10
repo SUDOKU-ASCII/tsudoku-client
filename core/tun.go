@@ -1,0 +1,321 @@
+package core
+
+import (
+	"context"
+	"encoding/binary"
+	"errors"
+	"net"
+	"net/netip"
+	"runtime"
+	"strconv"
+	"sync/atomic"
+	"time"
+
+	"github.com/sagernet/sing-tun"
+	"github.com/sagernet/sing/common/buf"
+	"github.com/sagernet/sing/common/bufio"
+	"github.com/sagernet/sing/common/control"
+	M "github.com/sagernet/sing/common/metadata"
+	N "github.com/sagernet/sing/common/network"
+
+	"github.com/SUDOKU-ASCII/tsudoku/mux"
+	"github.com/SUDOKU-ASCII/tsudoku/proxy"
+	"github.com/SUDOKU-ASCII/tsudoku/route"
+)
+
+// startTUN captures the system's traffic, all but that to the server,
+// whose address is excluded from the routes.
+func (e *engine) startTUN(server netip.Addr, lan []netip.Addr) error {
+	opts := tun.Options{
+		Name:             tun.CalculateInterfaceName(""),
+		Inet4Address:     []netip.Prefix{tunNet4},
+		Inet6Address:     []netip.Prefix{tunNet6},
+		MTU:              65535,
+		AutoRoute:        true,
+		StrictRoute:      runtime.GOOS != "darwin", // on macOS, the client points DNS at us
+		InterfaceFinder:  e.phys.finder,
+		InterfaceMonitor: e.phys.ifMon,
+		Logger:           singLog{},
+		// The utun's pending packets are bounded by its socket's buffer.
+		EXP_MultiPendingPackets: runtime.GOOS == "darwin",
+	}
+	if server.Is4() {
+		opts.Inet4RouteExcludeAddress = []netip.Prefix{netip.PrefixFrom(server, 32)}
+	} else {
+		opts.Inet6RouteExcludeAddress = []netip.Prefix{netip.PrefixFrom(server, 128)}
+	}
+	e.ds = newDNSServer(e.fake, e.phys, e.cfg.DNS, lan)
+	var err error
+	if e.tunIf, err = tun.New(opts); err != nil {
+		return err
+	}
+	e.stack, err = tun.NewStack(e.st.Stack, tun.StackOptions{
+		Context:                e.ctx,
+		Tun:                    e.tunIf,
+		TunOptions:             opts,
+		UDPTimeout:             5 * time.Minute,
+		ICMPTimeout:            10 * time.Second,
+		UDPMapping:             tun.NATMappingAddressAndPortDependent, // a flow per target, routed as one
+		Handler:                e,
+		Logger:                 singLog{},
+		ForwarderBindInterface: runtime.GOOS == "darwin",
+		InterfaceFinder:        e.phys.finder,
+	})
+	if err == nil {
+		err = e.stack.Start()
+	}
+	if err == nil {
+		err = e.tunIf.Start()
+	}
+	if err != nil {
+		e.stopTUN()
+		return err
+	}
+	e.tunName = opts.Name
+	// A new network has new local servers, and maybe other answers.
+	e.phys.ifMon.RegisterCallback(func(*control.Interface, int) {
+		e.dns.Flush()
+		if l := localServers(e.phys.ifName()); len(l) > 0 {
+			e.ds.lan.Store(&l)
+		}
+	})
+	return nil
+}
+
+func (e *engine) stopTUN() {
+	if e.stack != nil {
+		e.stack.Close()
+	}
+	if e.tunIf != nil {
+		e.tunIf.Close()
+	}
+}
+
+// JudgeFlow sends DNS to us, refuses fake addresses that name nothing, as
+// after a restart, and takes the rest.
+func (e *engine) JudgeFlow(network uint8, _, dst netip.AddrPort, _ []byte) tun.FlowVerdict {
+	if network == 17 && dst.Port() == 53 {
+		return tun.FlowVerdict{Action: tun.ActionHijackDNS}
+	}
+	if name, fake := e.fake.name(dst.Addr()); fake && name == "" {
+		return tun.FlowVerdict{Action: tun.ActionReject}
+	}
+	return tun.FlowVerdict{Action: tun.ActionAccept}
+}
+
+// NewDNSPacket answers a query at once if it can, the stack waiting on it;
+// else it forwards it, as many at once as there are slots.
+func (e *engine) NewDNSPacket(m []byte, _, dst M.Socksaddr, w N.PacketWriter) {
+	resp, q, local := e.ds.answer(m)
+	switch {
+	case resp != nil:
+		w.WritePacket(buf.As(resp), dst)
+	case q != nil && e.ds.acquire():
+		m = append([]byte(nil), m...) // the stack's buffer is not ours past the call
+		go func() {
+			defer e.ds.release()
+			if resp := e.ds.forward(m, q, local, false); resp != nil {
+				w.WritePacket(buf.As(resp), dst)
+			}
+		}()
+	}
+}
+
+// flowOf describes the flow to dst, routed.
+func (e *engine) flowOf(network string, src, dst M.Socksaddr) (*flow, error) {
+	f := &flow{Network: network, Source: src.AddrPort(), Port: dst.Port}
+	ip := dst.Addr.Unmap()
+	if name, fake := e.fake.name(ip); fake {
+		if name == "" {
+			return nil, errStale
+		}
+		f.Host = name
+	} else {
+		f.IP = ip
+	}
+	f.Action, f.Rule = e.rt.Route(f.Host, f.IP)
+	return f, nil
+}
+
+var (
+	errStale  = errors.New("a fake address that names nothing")
+	errReject = errors.New("rejected")
+	errLoop   = errors.New("a fake address, direct")
+)
+
+func (f *flow) target() string {
+	if f.Host != "" {
+		return net.JoinHostPort(f.Host, strconv.Itoa(int(f.Port)))
+	}
+	return netip.AddrPortFrom(f.IP, f.Port).String()
+}
+
+func (e *engine) NewConnectionEx(ctx context.Context, conn net.Conn, src, dst M.Socksaddr, onClose N.CloseHandlerFunc) {
+	if dst.Port == 53 { // DNS over TCP
+		e.ds.serveTCP(conn)
+		onClose(nil)
+		return
+	}
+	f, err := e.flowOf("tcp", src, dst)
+	var up net.Conn
+	if err == nil {
+		up, err = e.dial(ctx, "tcp", f)
+	}
+	if err != nil {
+		logf(lDebug, "tun › tcp %s → %s: %v", src, dst, err)
+		conn.Close()
+		onClose(err)
+		return
+	}
+	logf(lDebug, "tun › tcp %s → %s · %s", src, f.target(), f.Action)
+	e.flows.add(f, func() { conn.Close(); up.Close() })
+	err = bufio.CopyConn(ctx, conn, bufio.NewInt64CounterConn(up, []*atomic.Int64{&f.down}, []*atomic.Int64{&f.up}))
+	f.done()
+	onClose(err)
+}
+
+// dial reaches f's target as routed: through the server, or directly over
+// the physical network.
+func (e *engine) dial(ctx context.Context, network string, f *flow) (net.Conn, error) {
+	switch f.Action {
+	case route.Reject:
+		return nil, errReject
+	case route.Proxy:
+		return e.cl.OpenTCP(f.target())
+	}
+	ip := f.IP
+	if f.Host != "" {
+		ips, err := e.dns.Lookup(ctx, f.Host)
+		if err != nil {
+			return nil, err
+		}
+		if len(ips) == 0 {
+			return nil, errors.New("no address for " + f.Host)
+		}
+		ip = ips[0]
+	}
+	if fakeNet.Contains(ip) { // DoH failed, and the system asked us
+		return nil, errLoop
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	return e.phys.dialer.DialContext(ctx, network, netip.AddrPortFrom(ip, f.Port).String())
+}
+
+func (e *engine) NewPacketConnectionEx(ctx context.Context, conn N.PacketConn, src, dst M.Socksaddr, onClose N.CloseHandlerFunc) {
+	f, err := e.flowOf("udp", src, dst)
+	var d proxy.Datagrams
+	var head []byte // the target as the server takes it, before each datagram
+	if err == nil {
+		switch f.Action {
+		case route.Reject:
+			err = errReject
+		case route.Proxy:
+			if d, err = e.cl.OpenUDP(); err == nil {
+				head = socksAddr(f)
+			}
+		default:
+			var c net.Conn
+			if c, err = e.dial(ctx, "udp", f); err == nil {
+				d = &rawUDP{Conn: c, b: make([]byte, 64<<10)}
+			}
+		}
+	}
+	if err != nil {
+		logf(lDebug, "tun › udp %s → %s: %v", src, dst, err)
+		conn.Close()
+		onClose(err)
+		return
+	}
+	logf(lDebug, "tun › udp %s → %s · %s", src, f.target(), f.Action)
+	e.flows.add(f, func() { conn.Close(); d.Close() })
+	go func() { // down, until either side closes
+		defer conn.Close()
+		for {
+			p, err := d.ReadDatagram()
+			if err != nil {
+				return
+			}
+			if head != nil { // the source, which is the target
+				n := addrSize(p)
+				if n == 0 || n > len(p) {
+					continue
+				}
+				p = p[n:]
+			}
+			f.down.Add(int64(len(p)))
+			b := buf.NewSize(len(p))
+			b.Write(p)
+			if conn.WritePacket(b, dst) != nil {
+				return
+			}
+		}
+	}()
+	b := buf.NewPacket()
+	for { // up, until the flow is idle or closed
+		b.Reset()
+		b.Resize(len(head), 0)
+		if _, err = conn.ReadPacket(b); err != nil {
+			break
+		}
+		if head != nil && len(head)+b.Len() > mux.MaxDatagram {
+			continue // more than a session carries
+		}
+		f.up.Add(int64(b.Len()))
+		copy(b.ExtendHeader(len(head)), head)
+		if err = d.WriteDatagram(b.Bytes()); err != nil {
+			break
+		}
+	}
+	b.Release()
+	d.Close()
+	f.done()
+	onClose(err)
+}
+
+// rawUDP is a connected UDP socket as datagrams.
+type rawUDP struct {
+	net.Conn
+	b []byte
+}
+
+func (u *rawUDP) ReadDatagram() ([]byte, error) {
+	n, err := u.Read(u.b)
+	return u.b[:n], err
+}
+
+func (u *rawUDP) WriteDatagram(p []byte) error {
+	_, err := u.Write(p)
+	return err
+}
+
+// socksAddr is f's target as a SOCKS5 address, the form tsudoku's
+// datagrams begin with.
+func socksAddr(f *flow) []byte {
+	var b []byte
+	switch {
+	case f.Host != "":
+		b = append([]byte{3, byte(len(f.Host))}, f.Host...)
+	case f.IP.Is4():
+		b = append([]byte{1}, f.IP.AsSlice()...)
+	default:
+		b = append([]byte{4}, f.IP.AsSlice()...)
+	}
+	return binary.BigEndian.AppendUint16(b, f.Port)
+}
+
+// addrSize is the size of the SOCKS5 address p begins with, or 0.
+func addrSize(p []byte) int {
+	if len(p) < 2 {
+		return 0
+	}
+	switch p[0] {
+	case 1:
+		return 1 + 4 + 2
+	case 4:
+		return 1 + 16 + 2
+	case 3:
+		return 2 + int(p[1]) + 2
+	}
+	return 0
+}

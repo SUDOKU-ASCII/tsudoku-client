@@ -1,0 +1,480 @@
+// Package core is the process that carries the traffic: a tsudoku client,
+// and with a TUN, the system's traffic through it. It runs one node with
+// one configuration; to change them, it starts its successor and ends,
+// since a tsudoku client cannot be stopped in place.
+package core
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"net/url"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"slices"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/SUDOKU-ASCII/tsudoku/api"
+	"github.com/SUDOKU-ASCII/tsudoku/doh"
+	"github.com/SUDOKU-ASCII/tsudoku/httpht"
+	"github.com/SUDOKU-ASCII/tsudoku/proxy"
+	"github.com/SUDOKU-ASCII/tsudoku/route"
+	"github.com/SUDOKU-ASCII/tsudoku/session"
+	"github.com/sagernet/sing-tun"
+
+	"github.com/SUDOKU-ASCII/tsudoku-desktop/ctl"
+	"github.com/SUDOKU-ASCII/tsudoku-desktop/profile"
+)
+
+type engine struct {
+	ctx    context.Context
+	cancel context.CancelFunc
+	st     *ctl.Start
+	cfg    *profile.Config
+	cl     *proxy.Client
+	rt     *route.Router
+	dns    *doh.Resolver
+	h      http.Handler // tsudoku's API
+	ln     net.Listener // the proxy's
+	apiLn  net.Listener
+
+	// With a TUN.
+	phys    *physical
+	fake    *fakeIPs
+	flows   *flows
+	ds      *dnsServer
+	tunIf   tun.Tun
+	stack   tun.Stack
+	tunName string
+}
+
+// Run runs the core for the client at control, which proves itself with
+// the token in tokenFile, until the client goes or asks for a successor.
+func Run(control, tokenFile string) error {
+	token, err := os.ReadFile(tokenFile)
+	os.Remove(tokenFile)
+	if err != nil {
+		return err
+	}
+	c, err := ctl.Dial(control, strings.TrimSpace(string(token)))
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	quiet()
+	sig := make(chan os.Signal, 1) // ending as if the client went
+	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
+	go func() { <-sig; c.Close() }()
+	var st ctl.Start
+	if err := c.Recv(&st); err != nil {
+		return err
+	}
+	logWant.Store(lInfo)
+	logTo.Store(c)
+	e, err := start(&st)
+	if err != nil {
+		c.Send(ctl.Event{Fatal: err.Error()})
+		return err
+	}
+	ready := &ctl.Ready{TUN: e.tunName}
+	if e.tunName != "" {
+		ready.DNS = tunDNS.String()
+	}
+	if e.apiLn != nil {
+		ready.API = e.apiLn.Addr().String()
+	}
+	c.Send(ctl.Event{Ready: ready})
+	go e.forwardLogs()
+	go e.report(c)
+	next := e.serve(c)
+	e.stop()
+	if next != "" {
+		return spawn(control, tokenFile, next)
+	}
+	return nil
+}
+
+// start runs st's client.
+func start(st *ctl.Start) (e *engine, err error) {
+	cfg := &st.Config
+	e = &engine{st: st, cfg: cfg}
+	e.ctx, e.cancel = context.WithCancel(context.Background())
+	defer func() {
+		if err != nil {
+			e.stop()
+		}
+	}()
+	ht := &cfg.HTTPHT
+	if cfg.UDP != "off" && cfg.UDP != "on" && cfg.UDP != "force" {
+		return nil, fmt.Errorf(`udp: %q: "off", "on" or "force"`, cfg.UDP)
+	}
+	if ht.Enable && ht.Host == "" {
+		ht.Host = "http://" + cfg.Server
+	}
+	h3 := ht.Enable && cfg.UDP == "force" // httpht over HTTP/3
+	if h3 && !strings.HasPrefix(ht.Host, "https://") {
+		return nil, fmt.Errorf(`udp: "force" with httpht takes HTTP/3, which needs an https host, not %q`, ht.Host)
+	}
+	if ht.Enable && cfg.Server == "" {
+		u, err := url.Parse(ht.Host)
+		if err != nil {
+			return nil, err
+		}
+		port := u.Port()
+		if port == "" {
+			port = map[string]string{"http": "80", "https": "443"}[u.Scheme]
+		}
+		cfg.Server = net.JoinHostPort(u.Hostname(), port)
+	}
+	hc, err := session.NewClient(cfg.ServerKey, cfg.PrivateKey, cfg.PaddingRate)
+	if err != nil {
+		return nil, err
+	}
+	if e.rt, err = route.New(cfg.Mode, cfg.Rules); err != nil {
+		return nil, err
+	}
+	e.dns = doh.New(cfg.DNS)
+
+	// With a TUN, the server is reached by its address, found now: through
+	// the TUN, finding it would wait on itself.
+	server := cfg.Server
+	var serverIP netip.Addr
+	if st.TUN {
+		host, port, err := net.SplitHostPort(cfg.Server)
+		if err != nil {
+			return nil, err
+		}
+		ctx, cancel := context.WithTimeout(e.ctx, 15*time.Second)
+		ips, err := e.dns.Lookup(ctx, host)
+		cancel()
+		if err == nil && len(ips) == 0 {
+			err = errors.New("no address")
+		}
+		if err != nil {
+			return nil, fmt.Errorf("server %s: %w", host, err)
+		}
+		serverIP = ips[0]
+		server = net.JoinHostPort(serverIP.String(), port)
+	}
+	if cfg.Listen != "" {
+		if e.ln, err = net.Listen("tcp", cfg.Listen); err != nil {
+			return nil, err
+		}
+	}
+
+	cl := proxy.NewClient(server, hc, cfg.Conns)
+	cl.Router, cl.DNS, cl.Track = e.rt, e.dns, proxy.NewTracker()
+	e.cl = cl
+	switch {
+	case ht.Enable:
+		dial := func(ctx context.Context, network, _ string) (net.Conn, error) {
+			return e.dns.Dial(ctx, network, server)
+		}
+		if h3 {
+			cl.Dial = httpht.NewH3Dialer(ht.Host, cfg.ServerKey, dial).Dial
+		} else {
+			cl.Dial = httpht.NewDialer(ht.Host, cfg.ServerKey, dial).Dial
+		}
+	case cfg.UDP == "on":
+		cl.OpenUDP = cl.DialUDP
+	case cfg.UDP == "force":
+		cl.OpenTCP, cl.OpenUDP = cl.DialTCP, cl.DialUDP
+	}
+
+	if st.TUN {
+		if e.phys, err = newPhysical(); err != nil {
+			return nil, err
+		}
+		e.fake, e.flows = newFakeIPs(st.Handover), newFlows()
+		lan := localServers(e.phys.ifName())
+		if h := st.Handover; h != nil && len(h.LAN) > 0 {
+			lan = lan[:0]
+			for _, s := range h.LAN {
+				if ip, err := netip.ParseAddr(s); err == nil {
+					lan = append(lan, ip)
+				}
+			}
+		}
+		if err := e.startTUN(serverIP, lan); err != nil {
+			return nil, fmt.Errorf("tun: %w", err)
+		}
+	}
+
+	if len(cfg.Expose) > 0 {
+		if err := cl.Expose(cfg.Expose); err != nil {
+			return nil, err
+		}
+	}
+	e.h = (&api.Client{Proxy: cl, DNS: e.dns, Name: cfg.Server, Listen: cfg.Listen}).Handler(cfg.API.UI)
+	e.setLevel(cfg.Log)
+	if cfg.API.Listen != "" {
+		if e.apiLn, err = net.Listen("tcp", cfg.API.Listen); err != nil {
+			return nil, fmt.Errorf("api: %w", err)
+		}
+		go api.Serve(e.apiLn, cfg.API.Secret, e.external())
+	}
+	// Lists are fetched directly, and if that fails, through the server.
+	transport := func(dial func(context.Context, string, string) (net.Conn, error)) *http.Client {
+		return &http.Client{Transport: &http.Transport{DialContext: dial, ForceAttemptHTTP2: true,
+			TLSHandshakeTimeout: 10 * time.Second, IdleConnTimeout: time.Minute}}
+	}
+	e.rt.Start(transport(e.dns.Dial), transport(cl.DialProxy))
+	if e.ln != nil {
+		go cl.Serve(e.ln)
+	}
+	logf(lInfo, "core › server %s · %s mode · tun %v", cfg.Server, e.rt.Mode(), st.TUN)
+	return e, nil
+}
+
+// stop undoes what the system sees: the TUN and its routes, and the
+// listeners, so that a successor may take them. The rest ends with the
+// process.
+func (e *engine) stop() {
+	e.cancel()
+	e.stopTUN()
+	if e.phys != nil {
+		e.phys.close()
+	}
+	for _, ln := range []net.Listener{e.ln, e.apiLn} {
+		if ln != nil {
+			ln.Close()
+		}
+	}
+}
+
+// serve carries out the client's commands until it goes, returning the
+// successor's token if it asks for one.
+func (e *engine) serve(c *ctl.Conn) string {
+	for {
+		var cmd ctl.Command
+		if err := c.Recv(&cmd); err != nil {
+			return ""
+		}
+		switch {
+		case cmd.Respawn != "":
+			h := &ctl.Handover{}
+			if e.fake != nil {
+				h = e.fake.export()
+				for _, s := range *e.ds.lan.Load() {
+					h.LAN = append(h.LAN, s.String())
+				}
+			}
+			c.Send(ctl.Event{Handover: h})
+			return cmd.Respawn
+		case cmd.Mode != "":
+			if err := e.rt.SetMode(cmd.Mode); err != nil {
+				logf(lWarn, "core › %v", err)
+			}
+		case cmd.Log != "":
+			e.setLevel(cmd.Log)
+		case cmd.Conns:
+			c.Send(ctl.Event{Conns: e.conns()})
+		case cmd.Close != "":
+			e.closeConn(cmd.Close)
+		case cmd.Delay != "":
+			go func(u string) { c.Send(ctl.Event{Delay: e.delay(u)}) }(cmd.Delay)
+		case cmd.Lists:
+			c.Send(ctl.Event{Lists: e.lists()})
+		case cmd.Refresh != "":
+			go func(name string) {
+				ctx, cancel := context.WithTimeout(e.ctx, time.Minute)
+				defer cancel()
+				if err := e.rt.Refresh(ctx, name); err != nil {
+					logf(lWarn, "core › %s: %v", name, err)
+				}
+				c.Send(ctl.Event{Lists: e.lists()})
+			}(cmd.Refresh)
+		}
+	}
+}
+
+// totals are the bytes carried, by the proxy and the TUN.
+func (e *engine) totals() (up, down uint64) {
+	up, down = e.cl.Track.Totals()
+	if e.flows != nil {
+		u, d := e.flows.totals()
+		up, down = up+u, down+d
+	}
+	return up, down
+}
+
+// report sends the traffic every second.
+func (e *engine) report(c *ctl.Conn) {
+	t := time.NewTicker(time.Second)
+	defer t.Stop()
+	up, down := e.totals()
+	for {
+		select {
+		case <-t.C:
+		case <-e.ctx.Done():
+			return
+		}
+		u, d := e.totals()
+		if c.Send(ctl.Event{Traffic: &ctl.Traffic{Up: u - up, Down: d - down, UpTotal: u, DownTotal: d}}) != nil {
+			return
+		}
+		up, down = u, d
+	}
+}
+
+// conns lists the open connections, oldest first.
+func (e *engine) conns() []ctl.Connection {
+	var l []ctl.Connection
+	for _, t := range e.cl.Track.Conns() {
+		l = append(l, ctl.Connection{ID: t.ID, Network: t.Network, Inbound: t.Type, Source: addrString(t.Source),
+			Host: t.Host, IP: ipString(t.IP), Port: t.Port, Route: t.Action.String(), Rule: t.Rule,
+			Start: t.Start, Up: t.Up(), Down: t.Down()})
+	}
+	if e.flows != nil {
+		for _, f := range e.flows.list() {
+			l = append(l, ctl.Connection{ID: f.ID, Network: f.Network, Inbound: "TUN", Source: addrString(f.Source),
+				Host: f.Host, IP: ipString(f.IP), Port: f.Port, Route: f.Action.String(), Rule: f.Rule,
+				Start: f.Start, Up: uint64(f.up.Load()), Down: uint64(f.down.Load())})
+		}
+	}
+	slices.SortFunc(l, func(a, b ctl.Connection) int { return a.Start.Compare(b.Start) })
+	return l
+}
+
+// closeConn closes the connection of that ID, or all for "*".
+func (e *engine) closeConn(id string) {
+	if id == "*" {
+		e.cl.Track.Close("")
+	} else if e.cl.Track.Close(id) {
+		return
+	}
+	if e.flows != nil {
+		e.flows.closeID(id)
+	}
+}
+
+func (e *engine) lists() []ctl.List {
+	var l []ctl.List
+	for _, r := range e.rt.Lists() {
+		l = append(l, ctl.List{Name: r.Name, URL: r.URL, Route: r.Action.String(), Size: r.Size,
+			Updated: r.Updated, Heeded: r.Heeded})
+	}
+	return l
+}
+
+// delay times a HEAD of u through the server, a new connection each time.
+func (e *engine) delay(u string) *ctl.Delay {
+	ctx, cancel := context.WithTimeout(e.ctx, 10*time.Second)
+	defer cancel()
+	tr := &http.Transport{DialContext: e.cl.DialProxy, DisableKeepAlives: true, ForceAttemptHTTP2: true}
+	defer tr.CloseIdleConnections()
+	start := time.Now()
+	req, err := http.NewRequestWithContext(ctx, http.MethodHead, u, nil)
+	if err == nil {
+		var resp *http.Response
+		if resp, err = (&http.Client{Transport: tr}).Do(req); err == nil {
+			resp.Body.Close()
+			if resp.StatusCode >= 500 {
+				err = errors.New(resp.Status)
+			}
+		}
+	}
+	if err != nil {
+		if ctx.Err() != nil {
+			err = errors.New("timeout")
+		}
+		return &ctl.Delay{Error: err.Error()}
+	}
+	return &ctl.Delay{MS: int(max(time.Since(start).Milliseconds(), 1))}
+}
+
+// setLevel sets the level tsudoku logs at, and we send at. tsudoku's log
+// is internal to it, so it is reached through its API.
+func (e *engine) setLevel(level string) {
+	l := int32(-1)
+	for i, n := range levelNames {
+		if n == level || level == "warn" && i == int(lWarn) {
+			l = int32(i)
+		}
+	}
+	if level == "" {
+		l = lInfo
+	}
+	if l < 0 {
+		logf(lWarn, "core › log: %q: error, warn, info or debug", level)
+		return
+	}
+	logWant.Store(l)
+	r := httptest.NewRequest(http.MethodPatch, "/configs", strings.NewReader(`{"log-level":"`+levelNames[l]+`"}`))
+	e.h.ServeHTTP(httptest.NewRecorder(), r)
+}
+
+// forwardLogs sends tsudoku's log lines as its API streams them, until
+// the engine stops.
+func (e *engine) forwardLogs() {
+	r := httptest.NewRequest(http.MethodGet, "/logs?level=debug&format=structured", nil).WithContext(e.ctx)
+	e.h.ServeHTTP(&lineWriter{header: http.Header{}, line: func(b []byte) {
+		var l struct{ Level, Message string }
+		if json.Unmarshal(b, &l) != nil {
+			return
+		}
+		for i, n := range levelNames {
+			if n == l.Level {
+				logf(int32(i), "%s", l.Message)
+				return
+			}
+		}
+	}}, r)
+}
+
+// lineWriter takes a stream of JSON lines, one per Write.
+type lineWriter struct {
+	header http.Header
+	line   func([]byte)
+}
+
+func (w *lineWriter) Header() http.Header         { return w.header }
+func (w *lineWriter) WriteHeader(int)             {}
+func (w *lineWriter) Flush()                      {}
+func (w *lineWriter) Write(b []byte) (int, error) { w.line(b); return len(b), nil }
+
+// spawn starts the successor, handing it the token in a file as the
+// client does.
+func spawn(control, tokenFile, token string) error {
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(filepath.Dir(tokenFile), ".ctl-*")
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString(token)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = detach(self, "-control", control, "-token-file", f.Name())
+	}
+	if err != nil {
+		os.Remove(f.Name())
+	}
+	return err
+}
+
+func addrString(ap netip.AddrPort) string {
+	if !ap.IsValid() {
+		return ""
+	}
+	return ap.String()
+}
+
+func ipString(ip netip.Addr) string {
+	if !ip.IsValid() {
+		return ""
+	}
+	return ip.String()
+}

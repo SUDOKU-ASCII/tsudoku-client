@@ -1,0 +1,217 @@
+// Package ctl is how the desktop client runs its core, the process that
+// carries the traffic: a loopback connection of JSON lines that the core
+// dials back to, proving itself with a one-time token. The token is passed
+// in a file only the user can read, which the core removes, never as an
+// argument: arguments are visible to all, and whoever proved the token
+// would be sent the node's private key.
+//
+// The client sends a Start and later, perhaps, a Respawn; the core sends
+// Events. The core ends when the connection does, so it never outlives
+// the client.
+package ctl
+
+import (
+	"bufio"
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"net"
+	"sync"
+	"time"
+
+	"github.com/SUDOKU-ASCII/tsudoku-desktop/profile"
+)
+
+// Start is what to run.
+type Start struct {
+	Config   profile.Config `json:"config"` // the node, settings applied
+	TUN      bool           `json:"tun"`
+	Stack    string         `json:"stack,omitempty"`    // the TUN's: go ("") or system
+	Handover *Handover      `json:"handover,omitempty"` // a predecessor's
+}
+
+// Command is a later instruction. Respawn asks the core to end and start
+// its successor, which dials back with that token: a core run as root
+// passes root on, so changing nodes asks for no password again.
+type Command struct {
+	Respawn string `json:"respawn,omitempty"`
+	Mode    string `json:"mode,omitempty"`    // pac, global or direct
+	Log     string `json:"log,omitempty"`     // the level sent: error, warn, info or debug
+	Conns   bool   `json:"conns,omitempty"`   // ask for the connections
+	Close   string `json:"close,omitempty"`   // close the connection of that ID, or "*" all
+	Delay   string `json:"delay,omitempty"`   // test the node with this URL
+	Lists   bool   `json:"lists,omitempty"`   // ask for the rule lists
+	Refresh string `json:"refresh,omitempty"` // download the list of that name again
+}
+
+// Event is what the core reports. Traffic comes every second.
+type Event struct {
+	Ready    *Ready       `json:"ready,omitempty"`
+	Log      *Log         `json:"log,omitempty"`
+	Traffic  *Traffic     `json:"traffic,omitempty"`
+	Conns    []Connection `json:"conns,omitempty"`
+	Delay    *Delay       `json:"delay,omitempty"`
+	Lists    []List       `json:"lists,omitempty"`
+	Handover *Handover    `json:"handover,omitempty"` // for the successor
+	Fatal    string       `json:"fatal,omitempty"`    // why the core is ending
+}
+
+// Traffic is bytes a second, and in all.
+type Traffic struct {
+	Up        uint64 `json:"up"`
+	Down      uint64 `json:"down"`
+	UpTotal   uint64 `json:"upTotal"`
+	DownTotal uint64 `json:"downTotal"`
+}
+
+// Connection is an open connection.
+type Connection struct {
+	ID      string    `json:"id"`
+	Network string    `json:"network"` // tcp or udp
+	Inbound string    `json:"inbound"` // TUN, Socks5, HTTP or HTTPS
+	Source  string    `json:"source,omitempty"`
+	Host    string    `json:"host,omitempty"`
+	IP      string    `json:"ip,omitempty"`
+	Port    uint16    `json:"port"`
+	Route   string    `json:"route"` // proxy or direct
+	Rule    string    `json:"rule,omitempty"`
+	Start   time.Time `json:"start"`
+	Up      uint64    `json:"up"`
+	Down    uint64    `json:"down"`
+}
+
+// Delay is a test's result: the time to a response through the node.
+type Delay struct {
+	MS    int    `json:"ms"`
+	Error string `json:"error,omitempty"`
+}
+
+// List is a rule list, or the rules given inline for a route.
+type List struct {
+	Name    string    `json:"name"`
+	URL     string    `json:"url,omitempty"`
+	Route   string    `json:"route"` // reject, proxy or direct
+	Size    int       `json:"size"`
+	Updated time.Time `json:"updated,omitzero"`
+	Heeded  bool      `json:"heeded"`
+}
+
+// Handover is what a core passes to its successor, through the client and
+// never to disk: the names given fake addresses, by address from the
+// first, up to the last given, so that the addresses applications still hold stay valid; and
+// the local network's DNS servers, which the system no longer shows once
+// it is told to ask the TUN.
+type Handover struct {
+	Names []string `json:"names"`
+	Next  int      `json:"next"`
+	LAN   []string `json:"lan,omitempty"`
+}
+
+type Ready struct {
+	API string `json:"api,omitempty"` // the external API's host:port, if served
+	TUN string `json:"tun,omitempty"` // the interface, if a TUN runs
+	DNS string `json:"dns,omitempty"` // the address the TUN answers DNS on
+}
+
+type Log struct {
+	Time    time.Time `json:"time"`
+	Level   string    `json:"level"` // error, warning, info or debug
+	Message string    `json:"message"`
+}
+
+// Conn is either end. Send may be called concurrently.
+type Conn struct {
+	c   net.Conn
+	dec *json.Decoder
+	mu  sync.Mutex
+	enc *json.Encoder
+}
+
+func newConn(c net.Conn, r *bufio.Reader) *Conn {
+	return &Conn{c: c, dec: json.NewDecoder(r), enc: json.NewEncoder(c)}
+}
+
+func (c *Conn) Send(v any) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.enc.Encode(v)
+}
+
+// Recv reads the next message into v.
+func (c *Conn) Recv(v any) error { return c.dec.Decode(v) }
+
+func (c *Conn) Close() error { return c.c.Close() }
+
+// Dial connects the core to the client.
+func Dial(addr, token string) (*Conn, error) {
+	c, err := net.DialTimeout("tcp", addr, 5*time.Second)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := c.Write([]byte(token + "\n")); err != nil {
+		c.Close()
+		return nil, err
+	}
+	return newConn(c, bufio.NewReaderSize(c, 64<<10)), nil
+}
+
+// Listener waits for cores.
+type Listener struct{ ln net.Listener }
+
+func Listen() (*Listener, error) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	return &Listener{ln}, err
+}
+
+func (l *Listener) Addr() string { return l.ln.Addr().String() }
+func (l *Listener) Close() error { return l.ln.Close() }
+
+// Token returns a new one-time token.
+func Token() string {
+	b := make([]byte, 24)
+	rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+var ErrTimeout = errors.New("ctl: the core did not start")
+
+// Accept returns the core proving token, ignoring any other connection,
+// unless none arrives before the deadline or abort is closed.
+func (l *Listener) Accept(token string, deadline time.Time, abort <-chan struct{}) (*Conn, error) {
+	type result struct {
+		c   *Conn
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		for {
+			l.ln.(*net.TCPListener).SetDeadline(deadline)
+			c, err := l.ln.Accept()
+			if err != nil {
+				done <- result{err: ErrTimeout}
+				return
+			}
+			c.SetReadDeadline(time.Now().Add(5 * time.Second))
+			r := bufio.NewReaderSize(c, 64<<10)
+			line, err := r.ReadSlice('\n')
+			if err == nil && subtle.ConstantTimeCompare(line[:len(line)-1], []byte(token)) == 1 {
+				c.SetReadDeadline(time.Time{})
+				done <- result{c: newConn(c, r)}
+				return
+			}
+			c.Close()
+		}
+	}()
+	select {
+	case r := <-done:
+		return r.c, r.err
+	case <-abort:
+		l.ln.(*net.TCPListener).SetDeadline(time.Now())
+		if r := <-done; r.c != nil {
+			r.c.Close()
+		}
+		return nil, ErrTimeout
+	}
+}
