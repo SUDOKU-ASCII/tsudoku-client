@@ -162,3 +162,10 @@ func TestSettings(t *testing.T) {
 	a.v.prefs.port = "7890"
 	snapAfter(t, "settings-dirty", a.view, 1040, 680, false, time.Second)
 }
+
+func TestPanel(t *testing.T) {
+	a := fakeApp(running)
+	snap(t, "panel", a.panelView, panelWidth, 470, false)
+	snap(t, "panel-dark", a.panelView, panelWidth, 470, true)
+	snap(t, "panel-idle", fakeApp(idle).panelView, panelWidth, 470, false)
+}
