@@ -1,6 +1,8 @@
 package gui
 
 import (
+	"bytes"
+	"image"
 	"image/png"
 	"math"
 	"os"
@@ -9,6 +11,7 @@ import (
 
 	"github.com/SUDOKU-ASCII/tsudoku-desktop/ctl"
 	"github.com/SUDOKU-ASCII/tsudoku-desktop/profile"
+	"github.com/egoist/mygo/ui"
 )
 
 // fakeApp is an app with a session that has run for a while, without a
@@ -188,4 +191,32 @@ func TestChinese(t *testing.T) {
 	a.ses.ready.API = "127.0.0.1:9090"
 	snap(t, "zh-settings", a.view, 1040, 1900, false)
 	snap(t, "zh-panel", a.panelView, panelWidth, 470, false)
+}
+
+// TestReduceMotion: asked for less motion, every page is at rest on its
+// first frame, and asks for no more.
+func TestReduceMotion(t *testing.T) {
+	views := map[string]func(*App){
+		"overview": func(a *App) {},
+		"usage":    func(a *App) { a.v.page = pageUsage },
+		"settings": func(a *App) { a.v.page = pageSettings },
+		"nodes":    func(a *App) { a.v.page = pageNodes },
+		"conns":    func(a *App) { a.v.page = pageConns },
+	}
+	for name, set := range views {
+		a := fakeApp(running)
+		set(a)
+		tt := ui.NewTesterWith(a.view, 1040, 680, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+		tt.Frame()
+		first := tt.Image()
+		first = &image.RGBA{Pix: append([]byte(nil), first.Pix...), Stride: first.Stride, Rect: first.Rect}
+		if tt.FramePending() {
+			t.Errorf("%s: asks for frames", name)
+		}
+		tt.Advance(2 * time.Second)
+		tt.Frame()
+		if !bytes.Equal(first.Pix, tt.Image().Pix) {
+			t.Errorf("%s: moved", name)
+		}
+	}
 }
