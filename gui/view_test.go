@@ -169,3 +169,23 @@ func TestPanel(t *testing.T) {
 	snap(t, "panel-dark", a.panelView, panelWidth, 470, true)
 	snap(t, "panel-idle", fakeApp(idle).panelView, panelWidth, 470, false)
 }
+
+func TestChinese(t *testing.T) {
+	zh = true
+	defer func() { zh = false }()
+	a := fakeApp(running)
+	snap(t, "zh-overview", a.view, 1040, 680, false)
+	a.v.page = pageNodes
+	a.v.edit = newEditor(&a.st.Nodes[0])
+	snap(t, "zh-nodes-edit", a.view, 1040, 680, false)
+	a.v.edit = nil
+	for _, pg := range []page{pageConns, pageRules, pageLogs, pageUsage} {
+		a.v.page = pg
+		snap(t, "zh-"+pages[pg].name, a.view, 1040, 680, false)
+	}
+	a.v.page, a.v.lanIP = pageSettings, "192.168.1.24"
+	a.st.Settings.API = profile.API{Listen: "127.0.0.1:9090", Secret: "s3cret"}
+	a.ses.ready.API = "127.0.0.1:9090"
+	snap(t, "zh-settings", a.view, 1040, 1900, false)
+	snap(t, "zh-panel", a.panelView, panelWidth, 470, false)
+}

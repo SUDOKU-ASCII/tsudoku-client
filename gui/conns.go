@@ -119,6 +119,6 @@ func routeChip(c *ui.Context, p *palette, route string) {
 // empty is the note of a list with nothing in it.
 func empty(c *ui.Context, p *palette, s string) {
 	ui.Column(c).Fill().Center().Padding(48).Children(func() {
-		ui.Text(c, s).Font(serif).Italic().FontSize(22).TextColor(p.muted)
+		slant(ui.Text(c, s).Font(serif)).FontSize(22).TextColor(p.muted)
 	})
 }

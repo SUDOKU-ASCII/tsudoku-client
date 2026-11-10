@@ -113,7 +113,19 @@ func look(c *ui.Context) *palette {
 
 // display is a headline of the serif.
 func display(c *ui.Context, s string, size float32) ui.Element {
-	return ui.Text(c, s).Font(serif).FontSize(size).LineHeight(1).LetterSpacing(-size * 0.01)
+	lh := float32(1)
+	if zh {
+		lh = 1.15 // its glyphs fill the em
+	}
+	return ui.Text(c, s).Font(serif).FontSize(size).LineHeight(lh).LetterSpacing(-size * 0.01)
+}
+
+// slant sets e in italics, but for Chinese, which has none.
+func slant(e ui.Element) ui.Element {
+	if zh {
+		return e
+	}
+	return e.Italic()
 }
 
 // label is the small capitals over a figure or a section.

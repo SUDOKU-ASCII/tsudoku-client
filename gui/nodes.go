@@ -31,7 +31,7 @@ func (a *App) nodes(c *ui.Context, p *palette) {
 		})
 		if len(a.st.Nodes) == 0 {
 			ui.Column(c).Grow(1).Center().Gap(10).Children(func() {
-				display(c, tr("No nodes yet."), 44).Italic().TextColor(p.muted)
+				slant(display(c, tr("No nodes yet."), 44)).TextColor(p.muted)
 				ui.Text(c, tr("Paste a tsudoku:// link, or add one by hand.")).FontSize(13).TextColor(p.muted)
 			})
 			return
@@ -335,7 +335,7 @@ func (a *App) sheet(c *ui.Context, p *palette) {
 
 				section(c, p, "02", tr("Transport"))
 				ui.Row(c).Gap(32).Children(func() {
-					ui.Column(c).Gap(8).Children(func() {
+					ui.Column(c).Gap(8).Shrink(0).Children(func() {
 						label(c, "UDP").TextColor(p.muted)
 						e.udp, _ = choice(c, p, "udp", e.udp, tr("Off"), tr("On"), tr("Force"))
 					})

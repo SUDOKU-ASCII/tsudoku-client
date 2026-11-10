@@ -28,7 +28,7 @@ func (a *App) rulesPage(c *ui.Context, p *palette) {
 						if s.phase == running {
 							msg = tr("Loading the lists…")
 						}
-						ui.Text(c, msg).Font(serif).Italic().FontSize(22).TextColor(p.muted).Padding(32, 0)
+						slant(ui.Text(c, msg).Font(serif)).FontSize(22).TextColor(p.muted).Padding(32, 0)
 					}
 					for i := range s.lists {
 						listRow(c.Key(i), p, s, &s.lists[i])

@@ -39,20 +39,3 @@ func setTheme(t string) {
 	}
 	mygo.Theme.SetSource(src)
 }
-
-var zhs = map[string]string{
-	"Could not restore the system's network settings: ": "无法恢复系统网络设置：",
-	"Add a node to connect through.":                    "先添加一个节点再连接。",
-	"Offline":                                           "未连接",
-	"Connecting…":                                       "正在连接…",
-	"Connected":                                         "已连接",
-	"Connect":                                           "连接",
-	"Disconnect":                                        "断开",
-	"Node":                                              "节点",
-	"Mode":                                              "模式",
-	"Rule":                                              "规则",
-	"Global":                                            "全局",
-	"Direct":                                            "直连",
-	"Open tsudoku":                                      "打开 tsudoku",
-	"Quit":                                              "退出",
-}

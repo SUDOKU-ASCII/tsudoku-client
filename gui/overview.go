@@ -52,10 +52,14 @@ var swap = ui.ElementTransition{
 
 func (a *App) headline(c *ui.Context, p *palette) {
 	ph := a.ses.phase
-	ui.Box(c).Height(78).Children(func() {
+	h := float32(78)
+	if zh {
+		h = 94 // its glyphs fill the em
+	}
+	ui.Box(c).Height(h).Children(func() {
 		t := display(c.Key(ph), tr(headlines[ph]), 80).Transition(swap).NoWrap()
 		if ph == starting {
-			t.Italic().TextColor(p.muted)
+			slant(t).TextColor(p.muted)
 		}
 	})
 }
@@ -295,8 +299,8 @@ func (a *App) grid(c *ui.Context, p *palette) {
 			}
 			pt.Stroke(r, p.ink, 0, 1)
 		})
-		ui.Text(c, tr("A digit a second, 1 ≈ 1 KB/s, 9 ≈ 10 MB/s")).
-			Font(serif).Italic().FontSize(13).TextColor(p.muted).NoWrap()
+		slant(ui.Text(c, tr("A digit a second, 1 ≈ 1 KB/s, 9 ≈ 10 MB/s")).Font(serif)).
+			FontSize(13).TextColor(p.muted).NoWrap()
 	})
 }
 
