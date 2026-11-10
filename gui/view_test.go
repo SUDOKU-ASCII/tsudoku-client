@@ -1,7 +1,9 @@
 package gui
 
 import (
+	"image/png"
 	"math"
+	"os"
 	"testing"
 	"time"
 
@@ -26,6 +28,10 @@ func fakeApp(ph phase) *App {
 	for h := range 24 * 30 {
 		t := now.Add(-time.Duration(h) * time.Hour)
 		w := 0.5 + 0.5*math.Sin(float64(t.Hour())/24*2*math.Pi-1.6)
+		w *= 0.55 + 0.45*math.Sin(float64(h/24)*0.9) // a rhythm of the days
+		if t.Weekday() == time.Sunday {
+			w *= 1.6
+		}
 		a.usage.add(t, uint64(w*40e6), uint64(w*900e6*(1+0.3*math.Sin(float64(h)))))
 	}
 	if ph == idle {
@@ -125,5 +131,21 @@ func TestPages(t *testing.T) {
 		b := fakeApp(idle)
 		b.v.page = pg
 		snap(t, pages[pg].name+"-idle", b.view, 1040, 680, false)
+	}
+}
+
+func TestUsage(t *testing.T) {
+	a := fakeApp(running)
+	a.v.page = pageUsage
+	snapAfter(t, "usage", a.view, 1040, 680, false, time.Second)
+	a.v.usage = 1
+	snapAfter(t, "usage-month-dark", a.view, 1040, 680, true, time.Second)
+	tt := snapAfter(t, "", a.view, 1040, 680, false, time.Second)
+	tt.Move(700, 500)
+	tt.Frame()
+	if dir := os.Getenv("SNAP"); dir != "" {
+		f, _ := os.Create(dir + "/usage-hover.png")
+		png.Encode(f, tt.Image())
+		f.Close()
 	}
 }

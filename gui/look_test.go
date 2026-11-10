@@ -4,6 +4,7 @@ import (
 	"image/png"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -11,10 +12,20 @@ import (
 // snap renders view to a PNG in $SNAP, for looking at.
 func snap(t *testing.T, name string, view func(*ui.Context), w, h int, dark bool) *ui.Tester {
 	t.Helper()
+	return snapAfter(t, name, view, w, h, dark, 0)
+}
+
+// snapAfter renders view once d has passed, its motion settled.
+func snapAfter(t *testing.T, name string, view func(*ui.Context), w, h int, dark bool, d time.Duration) *ui.Tester {
+	t.Helper()
 	tt := ui.NewTesterWith(view, w, h, ui.TesterOptions{Dark: dark})
 	tt.SetScale(2)
 	tt.Frame()
-	if dir := os.Getenv("SNAP"); dir != "" {
+	if d > 0 {
+		tt.Advance(d)
+		tt.Frame()
+	}
+	if dir := os.Getenv("SNAP"); dir != "" && name != "" {
 		f, err := os.Create(dir + "/" + name + ".png")
 		if err != nil {
 			t.Fatal(err)

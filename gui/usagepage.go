@@ -1,0 +1,159 @@
+package gui
+
+import (
+	"math"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+)
+
+// Usage is the traffic of the last day by the hour, or the last month by
+// the day: bars of the downloaded with the uploaded atop in the accent,
+// rising as the span is chosen. The pointer reads a bar.
+
+func (a *App) usagePage(c *ui.Context, p *palette) {
+	v := &a.v
+	now := time.Now()
+	var bars [][2]uint64
+	var at func(i int) time.Time
+	if v.usage == 0 {
+		from := now.Truncate(time.Hour).Add(-23 * time.Hour)
+		bars = a.usage.span(from, time.Hour, 24)
+		at = func(i int) time.Time { return from.Add(time.Duration(i) * time.Hour) }
+	} else {
+		bars = a.usage.days(now, 30)
+		at = func(i int) time.Time { return now.AddDate(0, 0, i-29) }
+	}
+	var up, down, peak uint64
+	busiest := 0
+	for i, b := range bars {
+		up += b[0]
+		down += b[1]
+		if b[0]+b[1] > peak {
+			peak, busiest = b[0]+b[1], i
+		}
+	}
+
+	ui.Column(c).Fill().Padding(56, 48, 24).Children(func() {
+		pageHead(c, p, pageUsage, func() {
+			if u, ok := choice(c, p, "span", v.usage, tr("24 hours"), tr("30 days")); ok {
+				v.usage = u
+			}
+		})
+		ui.Row(c).Padding(16, 0).Dividers(1, p.rule).BorderWidth(0, 0, 1, 0).BorderColor(p.rule).Children(func() {
+			cell := func(name, n, u string) {
+				ui.Column(c).Grow(1).Basis(0).Gap(10).PaddingX(20).Children(func() {
+					label(c, name).TextColor(p.muted)
+					ui.Row(c).Gap(5).AlignItems(ui.Baseline).Children(func() {
+						figure(c, n, 26).ContentTransition(ui.ContentTransition{Numeric: true})
+						ui.Text(c, u).Font(mono).FontSize(11).TextColor(p.muted)
+					})
+				})
+			}
+			n, u := size(down)
+			cell(tr("Downloaded"), n, u)
+			n, u = size(up)
+			cell(tr("Uploaded"), n, u)
+			n, u = size((up + down) / uint64(len(bars)))
+			per := tr("An hour")
+			if v.usage == 1 {
+				per = tr("A day")
+			}
+			cell(per, n, u)
+			when := "—"
+			if peak > 0 {
+				when = a.barTime(at(busiest))
+			}
+			cell(tr("Busiest"), when, "")
+		})
+		box := ui.Box(c.Key(v.usage)).Grow(1).MinHeight(160).Margin(24, 0, 0, 0)
+		rise := box.Keyframes("rise", riseFrames, ui.KeyframeOptions{})
+		px, _, over := box.PointerPosition()
+		// The scale rules a nice unit, up to the first above the peak.
+		unit := step(float32(peak) / 4)
+		top := box.AnimateTo("top", unit*float32(max(2, math.Ceil(float64(peak)/float64(unit)))), ui.Smooth)
+		box.Draw(func(pt *ui.Painter, r ui.Rect) {
+			a.drawUsage(pt, r, p, bars, at, unit, top, rise, px, over)
+		})
+	})
+}
+
+var riseFrames = []ui.Keyframe{{Value: 0}, {At: 700 * time.Millisecond, Value: 1, Ease: ui.EaseOut}}
+
+func (a *App) barTime(t time.Time) string {
+	if a.v.usage == 0 {
+		return t.Format("15:00")
+	}
+	return t.Format("Jan 2")
+}
+
+func (a *App) drawUsage(pt *ui.Painter, r ui.Rect, p *palette, bars [][2]uint64, at func(int) time.Time, unit, top, rise, px float32, over bool) {
+	const foot, head = 22, 28 // the time labels', the reading's
+	chart := ui.Rect{X: r.X + 56, Y: r.Y + head, W: r.W - 56, H: r.H - foot - head}
+	n := len(bars)
+	slot := chart.W / float32(n)
+	gap := max(2, slot*0.28)
+	hover := -1
+	if over && px >= chart.X-r.X {
+		hover = min(n-1, int((px-(chart.X-r.X))/slot))
+	}
+
+	// The scale: a rule for each unit, and its size.
+	pt.Line(chart.X, chart.Y+chart.H, chart.X+chart.W, chart.Y+chart.H, 1, p.rule)
+	for v := unit; top > 0 && v <= top*1.001; v += unit {
+		y := chart.Y + chart.H*(1-v/top)
+		pt.Line(chart.X, y, chart.X+chart.W, y, 1, p.faint)
+		nn, u := size(uint64(v))
+		pt.RichText(r.X, y-6, 0, ui.Span{Text: strings.TrimSuffix(nn, ".0") + " " + u, Font: mono, Size: 9, Color: p.muted})
+	}
+	for i, b := range bars {
+		x := chart.X + float32(i)*slot + gap/2
+		w := slot - gap
+		// The bars rise in turn, the first starting first.
+		t := min(1, max(0, rise*1.6-float32(i)/float32(n)*0.6))
+		dh := chart.H * float32(b[1]) / max(top, 1) * t
+		uh := chart.H * float32(b[0]) / max(top, 1) * t
+		ink, acc := p.ink.Alpha(0.82), p.accent
+		if hover >= 0 && hover != i {
+			ink, acc = p.ink.Alpha(0.22), p.accent.Alpha(0.35)
+		}
+		base := chart.Y + chart.H
+		if dh > 0 {
+			pt.Fill(ui.Rect{X: x, Y: base - dh, W: w, H: dh}, ink, 0)
+		}
+		if uh > 0 {
+			uh = max(uh, 1.5)
+			pt.Fill(ui.Rect{X: x, Y: base - dh - uh, W: w, H: uh}, acc, 0)
+		}
+		every := 6
+		if n == 30 {
+			every = 7
+		}
+		if (n-1-i)%every == 0 {
+			s := ui.Span{Text: a.barTime(at(i)), Font: mono, Size: 9, Color: p.muted}
+			tw, _ := pt.MeasureText(0, s)
+			pt.RichText(min(x+w/2-tw/2, r.X+r.W-tw), base+8, 0, s)
+		}
+	}
+	// The reading: the bar under the pointer, or the span's legend.
+	var spans []ui.Span
+	if hover >= 0 {
+		b := bars[hover]
+		dn, du := size(b[1])
+		un, uu := size(b[0])
+		spans = []ui.Span{
+			{Text: a.barTime(at(hover)) + "   ", Font: mono, Size: 11, Color: p.muted},
+			{Text: "↓ " + dn + " " + du + "   ", Font: mono, Size: 11, Color: p.ink},
+			{Text: "↑ " + un + " " + uu, Font: mono, Size: 11, Color: p.accent},
+		}
+	} else {
+		spans = []ui.Span{
+			{Text: "■ ", Font: mono, Size: 11, Color: p.ink.Alpha(0.82)},
+			{Text: tr("downloaded") + "   ", Font: mono, Size: 11, Color: p.muted},
+			{Text: "■ ", Font: mono, Size: 11, Color: p.accent},
+			{Text: tr("uploaded"), Font: mono, Size: 11, Color: p.muted},
+		}
+	}
+	pt.RichText(chart.X, r.Y, 0, spans...)
+}

@@ -78,6 +78,8 @@ func (a *App) view(c *ui.Context) {
 					a.rulesPage(c, p)
 				case pageLogs:
 					a.logsPage(c, p)
+				case pageUsage:
+					a.usagePage(c, p)
 				default:
 					a.soon(c, p)
 				}
