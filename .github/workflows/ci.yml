@@ -1,0 +1,36 @@
+name: ci
+
+# The tests on each desktop platform. TSUDOKU_TOKEN is a secret that reads
+# the private SUDOKU-ASCII/tsudoku: a fine-grained token, its contents read
+# only.
+on:
+  push:
+  pull_request:
+  workflow_call: # by release, before it builds
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/go
+        with:
+          token: ${{ secrets.TSUDOKU_TOKEN }}
+      - if: runner.os == 'Linux'
+        run: |
+          test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+          go tool mygo vet
+      - run: go vet ./...
+      - run: go test -race ./...

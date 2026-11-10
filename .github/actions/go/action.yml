@@ -1,0 +1,20 @@
+name: go
+description: Go, as go.mod asks, able to fetch the private tsudoku module
+
+inputs:
+  token:
+    description: a token that reads SUDOKU-ASCII/tsudoku
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@v7
+      with:
+        go-version-file: go.mod
+    - shell: bash
+      env:
+        TOKEN: ${{ inputs.token }}
+      run: |
+        git config --global url."https://x-access-token:$TOKEN@github.com/SUDOKU-ASCII/".insteadOf "https://github.com/SUDOKU-ASCII/"
+        echo GOPRIVATE=github.com/SUDOKU-ASCII >> "$GITHUB_ENV"
