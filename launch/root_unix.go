@@ -106,3 +106,9 @@ func (s *secret) wipe() {
 	s.b = nil
 	s.mu.Unlock()
 }
+
+// Elevated reports whether we run as root already, needing no sudo.
+func Elevated() bool { return os.Geteuid() == 0 }
+
+// AsksPassword reports whether StartRoot takes a password the user types.
+const AsksPassword = true

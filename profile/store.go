@@ -41,6 +41,7 @@ type Settings struct {
 	Login bool     `json:"login,omitempty"` // open at login
 	Lang  string   `json:"lang,omitempty"`  // en or zh; "": the system's
 	Theme string   `json:"theme,omitempty"` // light or dark; "": the system's
+	Speed bool     `json:"speed,omitempty"` // show the speed in the menu bar
 }
 
 const DefaultPort = 1080
@@ -121,12 +122,15 @@ func Load(path string) (*Store, error) {
 
 // Save writes the store to path, whole or not at all.
 func (st *Store) Save(path string) error {
-	b, err := json.MarshalIndent(st, "", "  ")
+	b, err := st.Marshal()
 	if err != nil {
 		return err
 	}
 	return WriteFile(path, b)
 }
+
+// Marshal is the store as its file holds it.
+func (st *Store) Marshal() ([]byte, error) { return json.MarshalIndent(st, "", "  ") }
 
 // WriteFile writes b to path through a temporary file, so that a crash
 // leaves the old file or the new one, readable only by the user.

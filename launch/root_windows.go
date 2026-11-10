@@ -73,3 +73,11 @@ func runas(exe, params string) (windows.Handle, error) {
 	}
 	return info.process, nil
 }
+
+// Elevated reports whether we run as an administrator already, needing no
+// UAC prompt.
+func Elevated() bool { return windows.GetCurrentProcessToken().IsElevated() }
+
+// AsksPassword reports whether StartRoot takes a password the user types:
+// on Windows, UAC asks.
+const AsksPassword = false
