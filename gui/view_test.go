@@ -149,3 +149,16 @@ func TestUsage(t *testing.T) {
 		f.Close()
 	}
 }
+
+func TestSettings(t *testing.T) {
+	a := fakeApp(running)
+	a.path = "/Users/ada/Library/Application Support/tsudoku/tsudoku.json"
+	a.v.page, a.v.lanIP = pageSettings, "192.168.1.24"
+	a.st.Settings.LAN, a.st.Settings.TUN = true, true
+	a.st.Settings.API = profile.API{Listen: "127.0.0.1:9090", Secret: "s3cret", UI: "/Users/ada/zashboard"}
+	a.ses.ready.API = "127.0.0.1:9090"
+	snap(t, "settings-full", a.view, 1040, 1900, false)
+	snap(t, "settings-full-dark", a.view, 1040, 1900, true)
+	a.v.prefs.port = "7890"
+	snapAfter(t, "settings-dirty", a.view, 1040, 680, false, time.Second)
+}

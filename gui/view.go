@@ -49,6 +49,9 @@ type view struct {
 	logLevel        int
 	rules           string // the rules as edited
 	rulesDirty      bool
+	prefs           *prefs // the settings as typed; nil, as saved
+	showSecret      bool
+	lanIP           string
 }
 
 const railWidth = 212
@@ -80,8 +83,8 @@ func (a *App) view(c *ui.Context) {
 					a.logsPage(c, p)
 				case pageUsage:
 					a.usagePage(c, p)
-				default:
-					a.soon(c, p)
+				case pageSettings:
+					a.settingsPage(c, p)
 				}
 			})
 		})
@@ -108,6 +111,8 @@ func (a *App) poll() {
 		a.ses.send(ctl.Command{Conns: true})
 	case pageRules:
 		a.ses.send(ctl.Command{Lists: true})
+	case pageSettings:
+		a.v.lanIP = lanIP()
 	}
 }
 
@@ -193,11 +198,3 @@ func (a *App) railStatus(c *ui.Context, p *palette) {
 }
 
 var phaseName = [...]string{idle: "Offline", starting: "Connecting", running: "Connected"}
-
-// soon stands for a page not built yet.
-func (a *App) soon(c *ui.Context, p *palette) {
-	ui.Column(c).Fill().Padding(64, 48).Children(func() {
-		label(c, fmt.Sprintf("%02d", int(a.v.page)+1)).TextColor(p.muted)
-		display(c, tr(pages[a.v.page].name), 56).Margin(12, 0, 0, 0)
-	})
-}
