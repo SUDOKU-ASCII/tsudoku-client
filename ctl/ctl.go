@@ -53,7 +53,7 @@ type Event struct {
 	Traffic  *Traffic     `json:"traffic,omitempty"`
 	Conns    []Connection `json:"conns,omitzero"` // never nil when sent
 	Delay    *Delay       `json:"delay,omitempty"`
-	Lists    []List       `json:"lists,omitzero"` // never nil when sent
+	Lists    []List       `json:"lists,omitzero"`     // never nil when sent
 	Handover *Handover    `json:"handover,omitempty"` // for the successor
 	Fatal    string       `json:"fatal,omitempty"`    // why the core is ending
 }
