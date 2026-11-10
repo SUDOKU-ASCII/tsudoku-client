@@ -48,6 +48,42 @@ func fakeApp(ph phase) *App {
 		s.rate.push(sample{float32(max(up, 0)), float32(max(down, 0))})
 	}
 	s.at = now.Add(-2 * time.Second)
+	hosts := []string{"www.google.com", "api.github.com", "i.ytimg.com", "", "baidu.com", "update.googleapis.com", "cdn.discordapp.com", "", "registry.npmjs.org", "time.apple.com"}
+	for i, h := range hosts {
+		cn := ctl.Connection{ID: string(rune('a' + i)), Network: "tcp", Inbound: "TUN", Host: h, Port: 443, Route: "proxy",
+			Start: now.Add(-time.Duration(i*i*7+3) * time.Second), Up: uint64(i*i) * 3100, Down: uint64(i*i*i+1) * 41000}
+		switch h {
+		case "":
+			cn.IP, cn.Network, cn.Port, cn.Rule = "142.250.72.14", "udp", 443, ""
+		case "baidu.com":
+			cn.Route, cn.Rule = "direct", "direct.txt"
+		case "time.apple.com":
+			cn.Inbound, cn.Port = "Socks5", 123
+		}
+		s.conns = append(s.conns, cn)
+	}
+	s.lists = []ctl.List{
+		{Name: "AWAvenue-Ads-Rule-Clash.yaml", URL: "x", Route: "reject", Size: 812, Updated: now.Add(-3 * time.Hour), Heeded: true},
+		{Name: "_DOMAIN-SUFFIX,github.com", Route: "proxy", Heeded: true},
+		{Name: "direct.txt", URL: "x", Route: "direct", Size: 116254, Updated: now.Add(-3 * time.Hour), Heeded: true},
+		{Name: "cncidr.txt", URL: "x", Route: "direct", Size: 8921, Updated: now.Add(-50 * time.Hour), Heeded: true},
+	}
+	msgs := []struct{ l, m string }{
+		{"info", "tsudoku 0.9.2 starting, tun utun7 (gvisor)"},
+		{"info", "dns: fake-ip 198.18.0.0/15, answering on 198.18.0.2:53"},
+		{"debug", "pool: session 1 open to 103.21.44.8:443 in 84ms"},
+		{"debug", "pool: session 2 open to 103.21.44.8:443 in 91ms"},
+		{"info", "rules: direct.txt 116254 rules, cncidr.txt 8921 rules"},
+		{"warning", "rules: AWAvenue-Ads-Rule-Clash.yaml: download failed directly, trying through the server"},
+		{"info", "rules: AWAvenue-Ads-Rule-Clash.yaml 812 rules"},
+		{"debug", "tcp www.google.com:443 → proxy"},
+		{"debug", "udp 142.250.72.14:443 → proxy"},
+		{"error", "dial api.example.invalid:443: server: no such host"},
+		{"info", "api: serving on 127.0.0.1:9090"},
+	}
+	for i, m := range msgs {
+		s.logs.push(ctl.Log{Time: now.Add(time.Duration(i-len(msgs)) * 13 * time.Second), Level: m.l, Message: m.m})
+	}
 	return a
 }
 
@@ -60,4 +96,34 @@ func TestOverview(t *testing.T) {
 		snap(t, name, fakeApp(running).view, 1040, 680, dark)
 	}
 	snap(t, "overview-idle", fakeApp(idle).view, 1040, 680, false)
+}
+
+func TestNodes(t *testing.T) {
+	a := fakeApp(running)
+	a.v.page = pageNodes
+	a.st.Nodes[1].Config.HTTPHT.Enable = true
+	a.st.Nodes[2].Config.UDP = "off"
+	snap(t, "nodes", a.view, 1040, 680, false)
+	a.st.Nodes[0].Config.ServerKey = "Xk87sqxvH-zGhQ2mV0bW4n9sJcT1yLpR6eFuA3dK5oI"
+	a.st.Nodes[0].Config.PrivateKey = "5sGfww_peZlbRXrdQEgz4fOdA1yM6aS65Jcm9mGjA0o"
+	a.v.edit = newEditor(&a.st.Nodes[0])
+	snap(t, "nodes-edit", a.view, 1040, 680, false)
+	snap(t, "nodes-edit-dark", a.view, 1040, 680, true)
+	a.v.edit, a.v.qr = nil, a.st.Nodes[0].ID
+	snap(t, "nodes-share", a.view, 1040, 680, false)
+	b := fakeApp(idle)
+	b.v.page, b.st.Nodes = pageNodes, nil
+	snap(t, "nodes-empty", b.view, 1040, 680, false)
+}
+
+func TestPages(t *testing.T) {
+	for _, pg := range []page{pageConns, pageRules, pageLogs} {
+		a := fakeApp(running)
+		a.v.page = pg
+		snap(t, pages[pg].name, a.view, 1040, 680, false)
+		snap(t, pages[pg].name+"-dark", a.view, 1040, 680, true)
+		b := fakeApp(idle)
+		b.v.page = pg
+		snap(t, pages[pg].name+"-idle", b.view, 1040, 680, false)
+	}
 }

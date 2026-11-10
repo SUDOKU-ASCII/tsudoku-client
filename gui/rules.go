@@ -1,0 +1,125 @@
+package gui
+
+import (
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/SUDOKU-ASCII/tsudoku-desktop/ctl"
+	"github.com/egoist/mygo/ui"
+)
+
+// The rules page shows the lists the core goes by, in the order it tries
+// them, and edits the rules of the nodes that have none of their own.
+
+func (a *App) rulesPage(c *ui.Context, p *palette) {
+	s := a.ses
+	v := &a.v
+	if !v.rulesDirty {
+		v.rules = strings.Join(a.st.Settings.Rules, "\n")
+	}
+	ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
+		ui.Column(c).Grow(1).Basis(0).Padding(56, 40, 24, 48).Children(func() {
+			pageHead(c, p, pageRules, nil)
+			ui.Scroll(c).Grow(1).Children(func() {
+				ui.Column(c).Children(func() {
+					if len(s.lists) == 0 {
+						msg := tr("Connect, and the lists in use show here.")
+						if s.phase == running {
+							msg = tr("Loading the lists…")
+						}
+						ui.Text(c, msg).Font(serif).Italic().FontSize(22).TextColor(p.muted).Padding(32, 0)
+					}
+					for i := range s.lists {
+						listRow(c.Key(i), p, s, &s.lists[i])
+					}
+				})
+			})
+		})
+		ui.Column(c).Width(320).Padding(56, 32, 24).Gap(14).BorderWidth(0, 0, 0, 1).BorderColor(p.rule).Children(func() {
+			label(c, tr("Your rules")).TextColor(p.muted)
+			ui.Text(c, tr("For nodes without rules of their own. One a line, a list's URL or a rule; none, the lists of mainland China.")).
+				FontSize(12).LineHeight(1.45).TextColor(p.muted)
+			if ui.TextArea(c, &v.rules).Font(mono).FontSize(11.5).Grow(1).Placeholder("+.example.com\n_DOMAIN-SUFFIX,github.com\n!DOMAIN-KEYWORD,telemetry").
+				Label(tr("Your rules")).Changed() {
+				v.rulesDirty = true
+			}
+			ui.Row(c).Gap(14).Children(func() {
+				for _, k := range [...][2]string{{"", tr("direct")}, {"_", tr("proxy")}, {"!", tr("reject")}} {
+					ui.Row(c).Gap(5).Children(func() {
+						key := k[0]
+						if key == "" {
+							key = "·"
+						}
+						ui.Text(c, key).Font(mono).FontSize(11).TextColor(p.accent)
+						ui.Text(c, k[1]).FontSize(11).TextColor(p.muted)
+					})
+				}
+			})
+			ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
+				if ui.Button(c, tr("Revert")).Disabled(!v.rulesDirty).Clicked() {
+					v.rulesDirty = false
+				}
+				if ui.PrimaryButton(c, tr("Apply")).Disabled(!v.rulesDirty).Clicked() {
+					a.st.Settings.Rules = lines(v.rules)
+					v.rulesDirty = false
+					a.save()
+					a.restart()
+				}
+			})
+		})
+	})
+}
+
+func listRow(c *ui.Context, p *palette, s *session, l *ctl.List) {
+	row := ui.Row(c).Padding(14, 4).Gap(16).BorderWidth(0, 0, 1, 0).BorderColor(p.rule)
+	if !l.Heeded {
+		row.Opacity(0.45)
+	}
+	hot := row.Hovered()
+	row.Children(func() {
+		ui.Column(c).Grow(1).Shrink(1).Gap(4).Children(func() {
+			ui.Text(c, l.Name).FontSize(13).FontWeight(500).SingleLine()
+			meta := tr("inline")
+			if l.URL != "" {
+				meta = thousands(l.Size) + " " + tr("rules") + " · " + ago(l.Updated)
+			}
+			if !l.Heeded {
+				meta += " · " + tr("not in this mode")
+			}
+			ui.Text(c, meta).Font(mono).FontSize(10).TextColor(p.muted).SingleLine()
+		})
+		ui.Box(c).Width(72).Children(func() { routeChip(c, p, l.Route) })
+		ui.Box(c).Width(30).Opacity(row.AnimateTo("r", b2f(hot && l.URL != ""), ui.Snappy)).Children(func() {
+			if l.URL != "" && iconButton(c, p, "refresh-cw", tr("Download again")) {
+				s.send(ctl.Command{Refresh: l.Name})
+			}
+		})
+	})
+}
+
+// ago is how long ago t was, roughly.
+func ago(t time.Time) string {
+	if t.IsZero() {
+		return tr("not loaded")
+	}
+	d := time.Since(t)
+	switch {
+	case d < time.Minute:
+		return tr("just now")
+	case d < time.Hour:
+		return strconv.Itoa(int(d.Minutes())) + tr(" min ago")
+	case d < 48*time.Hour:
+		return strconv.Itoa(int(d.Hours())) + tr(" h ago")
+	}
+	return strconv.Itoa(int(d.Hours()/24)) + tr(" d ago")
+}
+
+// thousands is n with its thousands set apart.
+func thousands(n int) string {
+	s := strconv.Itoa(n)
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + "," + s[i:]
+	}
+	return s
+}

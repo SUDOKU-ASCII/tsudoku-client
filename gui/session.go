@@ -43,7 +43,7 @@ type session struct {
 	// What the cores report, over the session.
 	rate     ring
 	at       time.Time // the last sample's
-	up, down uint64 // bytes this session
+	up, down uint64    // bytes this session
 	conns    []ctl.Connection
 	lists    []ctl.List
 	logs     logRing

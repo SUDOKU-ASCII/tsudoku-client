@@ -327,7 +327,7 @@ func (e *engine) report(c *ctl.Conn) {
 
 // conns lists the open connections, oldest first.
 func (e *engine) conns() []ctl.Connection {
-	var l []ctl.Connection
+	l := []ctl.Connection{}
 	for _, t := range e.cl.Track.Conns() {
 		l = append(l, ctl.Connection{ID: t.ID, Network: t.Network, Inbound: t.Type, Source: addrString(t.Source),
 			Host: t.Host, IP: ipString(t.IP), Port: t.Port, Route: t.Action.String(), Rule: t.Rule,
@@ -357,7 +357,7 @@ func (e *engine) closeConn(id string) {
 }
 
 func (e *engine) lists() []ctl.List {
-	var l []ctl.List
+	l := []ctl.List{}
 	for _, r := range e.rt.Lists() {
 		l = append(l, ctl.List{Name: r.Name, URL: r.URL, Route: r.Action.String(), Size: r.Size,
 			Updated: r.Updated, Heeded: r.Heeded})

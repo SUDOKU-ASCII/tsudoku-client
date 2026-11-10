@@ -1,0 +1,534 @@
+package gui
+
+import (
+	"encoding/json"
+	"errors"
+	"net"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/SUDOKU-ASCII/tsudoku-desktop/profile"
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/transfer"
+	"github.com/egoist/mygo/ui"
+	"rsc.io/qr"
+)
+
+// The nodes are a list set as a table of contents: the one in use marked
+// with the accent, its actions showing as the pointer passes. A node opens
+// in a sheet from the right; a link pasted adds nodes at once.
+
+func (a *App) nodes(c *ui.Context, p *palette) {
+	ui.Column(c).Fill().Padding(56, 48, 24).Children(func() {
+		pageHead(c, p, pageNodes, func() {
+			if ui.Button(c, tr("Paste link")).Clicked() {
+				a.paste(mygo.Clipboard.ReadText())
+			}
+			if ui.PrimaryButton(c, tr("Add node")).Clicked() {
+				a.v.edit = newEditor(nil)
+			}
+		})
+		if len(a.st.Nodes) == 0 {
+			ui.Column(c).Grow(1).Center().Gap(10).Children(func() {
+				display(c, tr("No nodes yet."), 44).Italic().TextColor(p.muted)
+				ui.Text(c, tr("Paste a tsudoku:// link, or add one by hand.")).FontSize(13).TextColor(p.muted)
+			})
+			return
+		}
+		ui.Scroll(c).Grow(1).Children(func() {
+			ui.Column(c).Children(func() {
+				for i := range a.st.Nodes {
+					a.nodeRow(c, p, i)
+				}
+			})
+		})
+	})
+	a.sheet(c, p)
+	a.share(c, p)
+}
+
+func (a *App) nodeRow(c *ui.Context, p *palette, i int) {
+	n := &a.st.Nodes[i]
+	c = c.Key(n.ID)
+	on := n.ID == a.st.Current
+	row := ui.Row(c).Height(68).Padding(0, 4).Gap(20).BorderWidth(0, 0, 1, 0).BorderColor(p.rule).
+		Cursor(ui.CursorPointer).Focusable().Label(n.Name).
+		Transition(ui.ElementTransition{Animation: &ui.Smooth, Enter: &ui.Motion{Y: 8, Opacity: 0}, Exit: &ui.Motion{Collapse: true, Opacity: 0}})
+	hot := row.Hovered() || row.FocusWithin()
+	row.Background(row.AnimateColor("bg", p.ink.Alpha(0.035*b2f(hot)), ui.Snappy))
+	row.Children(func() {
+		ui.Box(c).Size(7, 7).Background(p.accent).Opacity(row.AnimateTo("on", b2f(on), ui.Snappy))
+		ui.Text(c, strconv.Itoa(i+1)).Font(mono).FontSize(10).TextColor(p.muted).Width(18)
+		ui.Column(c).Grow(1).Shrink(1).Gap(4).Children(func() {
+			ui.Text(c, n.Name).FontSize(15).FontWeight(500).SingleLine()
+			ui.Text(c, n.Config.Server).Font(mono).FontSize(11).TextColor(p.muted).SingleLine()
+		})
+		for _, t := range traits(&n.Config) {
+			ui.Text(c, t).Font(mono).FontSize(10).LetterSpacing(0.4).TextColor(p.muted).
+				Padding(3, 7).Border(1, p.rule).Radius(3).NoWrap()
+		}
+		ui.Row(c).Gap(2).Opacity(row.AnimateTo("tools", b2f(hot), ui.Snappy)).Children(func() {
+			if iconButton(c, p, "qr-code", tr("Share")) {
+				a.v.qr = n.ID
+			}
+			if iconButton(c, p, "pencil", tr("Edit")) {
+				a.v.edit = newEditor(n)
+			}
+		})
+		if on {
+			label(c, tr("In use")).TextColor(p.accent).Width(52)
+		} else {
+			ui.Box(c).Width(52)
+		}
+	})
+	if row.Clicked() {
+		a.use(n.ID)
+	}
+}
+
+// traits are the few facts that tell nodes apart.
+func traits(cfg *profile.Config) []string {
+	var t []string
+	if cfg.HTTPHT.Enable {
+		t = append(t, "HTTPHT")
+	}
+	switch cfg.UDP {
+	case "off":
+		t = append(t, "NO UDP")
+	case "force":
+		t = append(t, "UDP FORCED")
+	}
+	if len(cfg.Expose) > 0 {
+		t = append(t, "EXPOSE")
+	}
+	return t
+}
+
+// use makes the node of id the current one, starting it if one runs.
+func (a *App) use(id string) {
+	if a.st.Current == id {
+		return
+	}
+	a.st.Current = id
+	a.save()
+	a.restart()
+}
+
+// paste adds the nodes of the links, or the configuration, in s.
+func (a *App) paste(s string) {
+	s = strings.TrimSpace(s)
+	if strings.HasPrefix(s, "{") {
+		cfg, err := profile.Decode([]byte(s))
+		if err != nil {
+			a.toast(tr("Not a client configuration: ") + err.Error())
+			return
+		}
+		a.st.Add("", cfg)
+		a.save()
+		a.toast(tr("Added a node."))
+		return
+	}
+	added := 0
+	for l := range strings.FieldsSeq(s) {
+		cfg, name, err := profile.ParseLink(l)
+		if err != nil {
+			continue
+		}
+		a.st.Add(name, cfg)
+		added++
+	}
+	switch added {
+	case 0:
+		a.toast(tr("The clipboard holds no tsudoku:// link."))
+		return
+	case 1:
+		a.toast(tr("Added a node."))
+	default:
+		a.toast(strconv.Itoa(added) + tr(" nodes added."))
+	}
+	a.save()
+}
+
+// editor is a node as its sheet edits it.
+type editor struct {
+	id                       string // "" for a new node
+	base                     profile.Config
+	name, server, key, priv  string
+	show                     bool // the private key
+	udp                      int
+	conns, padding           float64
+	httpht                   bool
+	host, rules, dns, expose string
+	err                      string
+	deleting                 bool
+}
+
+var udpModes = []string{"off", "on", "force"}
+
+func newEditor(n *profile.Node) *editor {
+	if n == nil {
+		return &editor{base: profile.Defaults(), udp: 1, conns: 2}
+	}
+	cfg := n.Config
+	e := &editor{id: n.ID, base: cfg, name: n.Name, server: cfg.Server, key: cfg.ServerKey, priv: cfg.PrivateKey,
+		udp: max(0, slices.Index(udpModes, cfg.UDP)), conns: float64(max(cfg.Conns, 1)), padding: cfg.PaddingRate,
+		httpht: cfg.HTTPHT.Enable, host: cfg.HTTPHT.Host,
+		rules: strings.Join(cfg.Rules, "\n"), dns: strings.Join(cfg.DNS, "\n")}
+	names := make([]string, 0, len(cfg.Expose))
+	for k := range cfg.Expose {
+		names = append(names, k)
+	}
+	slices.Sort(names)
+	for _, k := range names {
+		e.expose += k + " = " + cfg.Expose[k] + "\n"
+	}
+	e.expose = strings.TrimSuffix(e.expose, "\n")
+	return e
+}
+
+// config is the configuration the editor holds, or why it holds none.
+func (e *editor) config() (profile.Config, error) {
+	cfg := e.base
+	cfg.Server = strings.TrimSpace(e.server)
+	cfg.ServerKey = strings.TrimSpace(e.key)
+	cfg.PrivateKey = strings.TrimSpace(e.priv)
+	cfg.UDP = udpModes[e.udp]
+	cfg.Conns = int(e.conns)
+	cfg.PaddingRate = e.padding
+	cfg.HTTPHT = profile.HTTPHT{Enable: e.httpht, Host: strings.TrimSpace(e.host)}
+	cfg.Rules = lines(e.rules)
+	cfg.DNS = lines(e.dns)
+	cfg.Expose = nil
+	for _, l := range lines(e.expose) {
+		k, v, ok := strings.Cut(l, "=")
+		if !ok {
+			k, v, ok = strings.Cut(l, " ")
+		}
+		k, v = strings.TrimSpace(k), strings.TrimSpace(v)
+		if !ok || k == "" || v == "" {
+			return cfg, errors.New(tr("Expose: one name = host:port a line."))
+		}
+		if cfg.Expose == nil {
+			cfg.Expose = map[string]string{}
+		}
+		cfg.Expose[k] = v
+	}
+	switch {
+	case cfg.Server == "":
+		return cfg, errors.New(tr("The server is needed."))
+	case cfg.ServerKey == "":
+		return cfg, errors.New(tr("The server key is needed."))
+	case cfg.PrivateKey == "":
+		return cfg, errors.New(tr("The private key is needed."))
+	}
+	if _, _, err := net.SplitHostPort(cfg.Server); err != nil {
+		return cfg, errors.New(tr("The server is a host:port."))
+	}
+	// What tsudoku would refuse is refused here, not as it starts.
+	b, _ := json.Marshal(cfg)
+	if _, err := profile.Decode(b); err != nil {
+		return cfg, err
+	}
+	return cfg, nil
+}
+
+func lines(s string) []string {
+	var l []string
+	for x := range strings.SplitSeq(s, "\n") {
+		if x = strings.TrimSpace(x); x != "" {
+			l = append(l, x)
+		}
+	}
+	return l
+}
+
+// commit saves the editor's node, and restarts the session if it runs it.
+func (a *App) commit(e *editor) {
+	cfg, err := e.config()
+	if err != nil {
+		e.err = err.Error()
+		return
+	}
+	name := strings.TrimSpace(e.name)
+	if n := a.st.Node(e.id); n != nil {
+		if name == "" {
+			name = cfg.Server
+		}
+		n.Name, n.Config = name, cfg
+		if n.ID == a.st.Current {
+			a.restart()
+		}
+	} else {
+		a.st.Add(name, cfg)
+	}
+	a.save()
+	a.v.edit = nil
+}
+
+// remove deletes the node of id, stopping the session if it ran it.
+func (a *App) remove(id string) {
+	a.st.Nodes = slices.DeleteFunc(a.st.Nodes, func(n profile.Node) bool { return n.ID == id })
+	if a.st.Current == id {
+		a.st.Current = ""
+		if len(a.st.Nodes) > 0 {
+			a.st.Current = a.st.Nodes[0].ID
+		}
+		if a.ses.phase != idle {
+			a.ses.stop()
+		}
+	}
+	a.save()
+	a.v.edit = nil
+}
+
+// sheet is the editor, a sheet over the right of the window.
+func (a *App) sheet(c *ui.Context, p *palette) {
+	e := a.v.edit
+	open := e != nil
+	ui.DialogBase(c, &open, func(backdrop, panel ui.Element) {
+		backdrop.Background(ui.RGBA(10, 10, 9, 0.24)).AlignItems(ui.End).Justify(ui.Start)
+		panel.Width(480).FillHeight().Background(p.paper).BorderWidth(0, 0, 0, 1).BorderColor(p.rule).
+			Shadow(-12, 0, 48, 0, ui.RGBA(0, 0, 0, 0.14)).
+			Transition(ui.ElementTransition{Animation: &ui.Smooth, Enter: &ui.Motion{X: 48, Opacity: 0}, Exit: &ui.Motion{X: 48, Opacity: 0}})
+		bar := c.TitleBar()
+		ui.Row(c).Padding(max(bar.Height, 28)+8, 32, 20).AlignItems(ui.End).Children(func() {
+			ui.Column(c).Grow(1).Gap(10).Children(func() {
+				head := tr("Edit node")
+				if e.id == "" {
+					head = tr("New node")
+				}
+				label(c, head).TextColor(p.muted)
+				title := strings.TrimSpace(e.name)
+				if title == "" {
+					title = tr("Untitled")
+				}
+				display(c, title, 36).SingleLine()
+			})
+			if iconButton(c, p, "x", tr("Close")) {
+				a.v.edit = nil
+			}
+		})
+		hairline(c, p)
+		ui.Scroll(c).Grow(1).Children(func() {
+			ui.Column(c).Padding(24, 32, 32).Gap(18).Children(func() {
+				section(c, p, "01", tr("Server"))
+				field(c, p, tr("Name"), &e.name).Placeholder(tr("Tokyo"))
+				field(c, p, tr("Server"), &e.server).Font(mono).Placeholder("example.com:443")
+				field(c, p, tr("Server key"), &e.key).Font(mono)
+				ui.Column(c).Gap(6).Children(func() {
+					label(c, tr("Private key")).TextColor(p.muted)
+					ui.Row(c).Gap(8).Children(func() {
+						in := underline(c, p, &e.priv).Font(mono).Grow(1)
+						if !e.show {
+							in.Password()
+						}
+						ic, tip := "eye", tr("Show")
+						if e.show {
+							ic, tip = "eye-off", tr("Hide")
+						}
+						if iconButton(c, p, ic, tip) {
+							e.show = !e.show
+						}
+					})
+				})
+
+				section(c, p, "02", tr("Transport"))
+				ui.Row(c).Gap(32).Children(func() {
+					ui.Column(c).Gap(8).Children(func() {
+						label(c, "UDP").TextColor(p.muted)
+						e.udp, _ = choice(c, p, "udp", e.udp, tr("Off"), tr("On"), tr("Force"))
+					})
+					ui.Column(c).Gap(8).Children(func() {
+						label(c, tr("Sessions")).TextColor(p.muted)
+						ui.NumberInput(c, &e.conns, 1, 16, 1)
+					})
+					ui.Column(c).Gap(8).Children(func() {
+						label(c, tr("Padding")).TextColor(p.muted)
+						ui.NumberInput(c, &e.padding, 0, 1, 0.05)
+					})
+				})
+				ui.Row(c).Gap(12).Children(func() {
+					ui.Switch(c, &e.httpht).Label("HTTPHT")
+					ui.Column(c).Gap(2).Children(func() {
+						ui.Text(c, tr("Connect over HTTP")).FontSize(13).FontWeight(500)
+						ui.Text(c, tr("For networks that pass only the web.")).FontSize(12).TextColor(p.muted)
+					})
+				})
+				if e.httpht {
+					field(c, p, tr("Host"), &e.host).Font(mono).Placeholder("https://cdn.example.com/path")
+				}
+
+				section(c, p, "03", tr("Routing"))
+				area(c, p, tr("Rules"), &e.rules, tr("One a line; none, the settings'."))
+				area(c, p, "DNS", &e.dns, tr("DoH servers, one a line; none, the settings'."))
+
+				section(c, p, "04", tr("Expose"))
+				area(c, p, tr("Services"), &e.expose, "ssh = 192.168.1.1:22")
+			})
+		})
+		hairline(c, p)
+		ui.Column(c).Padding(16, 32, 20).Gap(10).Children(func() {
+			if e.err != "" {
+				ui.Text(c, e.err).FontSize(12).TextColor(p.danger)
+			}
+			ui.Row(c).Gap(8).Children(func() {
+				if e.id != "" {
+					del := tr("Delete")
+					if e.deleting {
+						del = tr("Delete — sure?")
+					}
+					b := ui.Button(c, del).TextColor(p.danger)
+					if b.Clicked() {
+						if e.deleting {
+							a.remove(e.id)
+							return
+						}
+						e.deleting = true
+					}
+				}
+				ui.Spacer(c)
+				if ui.Button(c, tr("Cancel")).Clicked() {
+					a.v.edit = nil
+				}
+				if ui.PrimaryButton(c, tr("Save")).Clicked() {
+					a.commit(e)
+				}
+			})
+		})
+	})
+	if !open {
+		a.v.edit = nil
+	}
+}
+
+// share shows a node's link as a QR code, to scan into another device.
+func (a *App) share(c *ui.Context, p *palette) {
+	n := a.st.Node(a.v.qr)
+	open := n != nil
+	ui.DialogBase(c, &open, func(backdrop, panel ui.Element) {
+		backdrop.Background(ui.RGBA(10, 10, 9, 0.32))
+		panel.Width(380).Padding(28).Gap(16).Background(p.paper).Border(1, p.rule).Radius(10).
+			Shadow(0, 24, 64, 0, ui.RGBA(0, 0, 0, 0.22)).
+			Transition(ui.ElementTransition{Animation: &ui.Snappy, Enter: &ui.Motion{Scale: 0.96, Opacity: 0}, Exit: &ui.Motion{Scale: 0.98, Opacity: 0}})
+		link := n.Config.Link(n.Name)
+		label(c, tr("Share")).TextColor(p.muted)
+		display(c, n.Name, 32).SingleLine()
+		qrCode(c, p, link).AlignSelf(ui.Center).Margin(4, 0)
+		ui.Row(c).Gap(8).Children(func() {
+			ui.Icon(c, icon["lock"]).FontSize(12).TextColor(p.accent)
+			ui.Text(c, tr("The link holds your private key: whoever has it connects as you.")).
+				FontSize(12).LineHeight(1.4).TextColor(p.muted).Shrink(1)
+		})
+		ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
+			if ui.Button(c, tr("Copy link")).Clicked() {
+				mygo.Clipboard.Write(transfer.TextData(link), mygo.ClipboardOptions{Concealed: true})
+				a.toast(tr("Copied."))
+			}
+			if ui.PrimaryButton(c, tr("Done")).Clicked() {
+				a.v.qr = ""
+			}
+		})
+	})
+	if !open {
+		a.v.qr = ""
+	}
+}
+
+// qrCode draws s as a QR code in ink on paper, its modules crisp.
+func qrCode(c *ui.Context, p *palette, s string) ui.Element {
+	const side = 232
+	code, err := qr.Encode(s, qr.M)
+	// Dark modules on light, whatever the theme: not every scanner reads
+	// a code inverted.
+	box := ui.Box(c).Size(side, side).Background(lightPalette.paper).Radius(6)
+	if err != nil {
+		return box
+	}
+	ink := lightPalette.ink
+	return box.Draw(func(pt *ui.Painter, r ui.Rect) {
+		n := code.Size + 8 // a quiet zone of four modules
+		m := r.W / float32(n)
+		for y := range code.Size {
+			for x := range code.Size {
+				if code.Black(x, y) {
+					pt.Fill(ui.Rect{X: r.X + float32(x+4)*m, Y: r.Y + float32(y+4)*m, W: m + 0.01, H: m + 0.01}, ink, 0)
+				}
+			}
+		}
+	})
+}
+
+// The parts of a page.
+
+// pageHead is a page's number, title and actions.
+func pageHead(c *ui.Context, p *palette, pg page, actions func()) {
+	ui.Row(c).AlignItems(ui.End).Gap(10).Children(func() {
+		ui.Column(c).Grow(1).Gap(14).Children(func() {
+			label(c, "0"+strconv.Itoa(int(pg)+1)+" — "+tr(pages[pg].name)).TextColor(p.muted)
+			display(c, tr(pages[pg].name)+".", 64).NoWrap()
+		})
+		if actions != nil {
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Margin(0, 0, 6, 0).Children(actions)
+		}
+	})
+	ui.Box(c).Height(24)
+	hairline(c, p)
+}
+
+// section heads a part of a form: a number and a name over a rule.
+func section(c *ui.Context, p *palette, n, name string) {
+	ui.Row(c).Gap(10).Margin(10, 0, 0, 0).Padding(0, 0, 8, 0).BorderWidth(0, 0, 1, 0).BorderColor(p.rule).Children(func() {
+		ui.Text(c, n).Font(mono).FontSize(10).TextColor(p.accent)
+		ui.Text(c, name).Font(serif).FontSize(20).LineHeight(1)
+	})
+}
+
+// field is a labelled input, ruled under.
+func field(c *ui.Context, p *palette, name string, v *string) ui.Element {
+	var in ui.Element
+	ui.Column(c.Key(name)).Gap(6).Children(func() {
+		label(c, name).TextColor(p.muted)
+		in = underline(c, p, v).Label(name)
+	})
+	return in
+}
+
+// underline is an input with a rule under it that inks as it takes the
+// focus.
+func underline(c *ui.Context, p *palette, v *string) ui.Element {
+	in := ui.TextInputBase(c, v).FontSize(14).Padding(6, 0)
+	col := p.rule
+	if in.Focused() {
+		col = p.accent
+	} else if in.Hovered() {
+		col = p.ink.Alpha(0.4)
+	}
+	return in.BorderWidth(0, 0, 1, 0).BorderColor(in.AnimateColor("rule", col, ui.Snappy))
+}
+
+// area is a labelled multi-line input.
+func area(c *ui.Context, p *palette, name string, v *string, hint string) {
+	ui.Column(c.Key(name)).Gap(6).Children(func() {
+		label(c, name).TextColor(p.muted)
+		ui.TextArea(c, v).Lines(2, 8).Font(mono).FontSize(12).Placeholder(hint).Label(name)
+	})
+}
+
+// iconButton is an icon that acts, its name in a tooltip.
+func iconButton(c *ui.Context, p *palette, ic, name string) bool {
+	b := ui.Box(c.Key(ic)).Size(30, 30).Radius(5).Center().Cursor(ui.CursorPointer).Focusable().Label(name).Tooltip(name)
+	hot := b.Hovered()
+	b.Background(b.AnimateColor("bg", p.ink.Alpha(0.07*b2f(hot || b.Pressed())), ui.Snappy))
+	b.Children(func() {
+		ui.Icon(c, icon[ic]).FontSize(15).TextColor(p.ink)
+	})
+	return b.Clicked()
+}
+
+func b2f(b bool) float32 {
+	if b {
+		return 1
+	}
+	return 0
+}

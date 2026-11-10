@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/SUDOKU-ASCII/tsudoku-desktop/ctl"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -36,11 +37,18 @@ type view struct {
 	pw   string // the password as typed; emptied as it is given
 
 	edit  *editor // the node being edited, or nil
+	qr    string  // the ID of the node shared, or ""
 	query string  // the connections'
 	conns ui.ListState
 	logs  ui.ListState
 	level int // the logs shown: all, info and up, warnings and up, errors
 	usage int // the usage page's span: 0 the last day, 1 the last month
+
+	connIdx, logIdx []int // the rows shown, reused
+	logSeq          uint64
+	logLevel        int
+	rules           string // the rules as edited
+	rulesDirty      bool
 }
 
 const railWidth = 212
@@ -62,6 +70,14 @@ func (a *App) view(c *ui.Context) {
 				switch a.v.page {
 				case pageOverview:
 					a.overview(c, p)
+				case pageNodes:
+					a.nodes(c, p)
+				case pageConns:
+					a.connsPage(c, p)
+				case pageRules:
+					a.rulesPage(c, p)
+				case pageLogs:
+					a.logsPage(c, p)
 				default:
 					a.soon(c, p)
 				}
@@ -77,6 +93,22 @@ var pageMotion = ui.ElementTransition{
 	Exit:      &ui.Motion{},
 }
 
+// goTo shows pg, asking the core for what it shows.
+func (a *App) goTo(pg page) {
+	a.v.page = pg
+	a.poll()
+}
+
+// poll asks the core for what the page shown lists.
+func (a *App) poll() {
+	switch a.v.page {
+	case pageConns:
+		a.ses.send(ctl.Command{Conns: true})
+	case pageRules:
+		a.ses.send(ctl.Command{Lists: true})
+	}
+}
+
 // rail is the column of the wordmark, the pages and the state.
 func (a *App) rail(c *ui.Context, p *palette) {
 	bar := c.TitleBar()
@@ -89,7 +121,7 @@ func (a *App) rail(c *ui.Context, p *palette) {
 		ui.Column(c).Padding(0, 12).Gap(2).Children(func() {
 			for i, pg := range pages {
 				if a.navItem(c, p, i, pg.name, pg.icon) {
-					a.v.page = page(i)
+					a.goTo(page(i))
 				}
 			}
 		})

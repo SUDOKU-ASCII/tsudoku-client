@@ -147,7 +147,7 @@ func bigSwitch(c *ui.Context, p *palette, ph phase) bool {
 		size := float32(h - 2*pad - 2)
 		kw := size + 10*sq
 		x := pad + k*(w-2*pad-2-kw)
-		ui.Box(c).Absolute().Top(pad).Left(x).Size(kw, size).Radius(size / 2).
+		ui.Box(c).Absolute().Top(pad).Left(x).Size(kw, size).Radius(size/2).
 			Background(b.AnimateColor("knobc", knob, ui.Smooth)).
 			Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.18))
 	})
@@ -260,7 +260,7 @@ func step(v float32) float32 {
 func (a *App) grid(c *ui.Context, p *palette) {
 	const cell = 24
 	s := a.ses
-	ui.Column(c).Width(9*cell).Gap(14).Children(func() {
+	ui.Column(c).Width(9 * cell).Gap(14).Children(func() {
 		label(c, tr("Last 81 seconds")).TextColor(p.muted)
 		ui.Box(c).Size(9*cell, 9*cell).Draw(func(pt *ui.Painter, r ui.Rect) {
 			newest := -1

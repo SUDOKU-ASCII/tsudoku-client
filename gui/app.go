@@ -312,6 +312,9 @@ func (a *App) stopped() {
 
 // tick is a second of traffic.
 func (a *App) tick() {
+	if a.v.page == pageConns && a.win.IsVisible() {
+		a.ses.send(ctl.Command{Conns: true})
+	}
 	if a.tray != nil && a.st.Settings.Speed && runtime.GOOS == "darwin" {
 		a.tray.SetTitle(speedTitle(a.ses.rate.last(0)))
 	}

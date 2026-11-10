@@ -1,0 +1,124 @@
+package gui
+
+import (
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/SUDOKU-ASCII/tsudoku-desktop/ctl"
+	"github.com/egoist/mygo/ui"
+)
+
+// The connections are asked for each second while their page shows, and
+// set as a table, the newest first.
+
+func (a *App) connsPage(c *ui.Context, p *palette) {
+	s := a.ses
+	idx := a.v.connIdx[:0]
+	q := strings.ToLower(strings.TrimSpace(a.v.query))
+	for i := len(s.conns) - 1; i >= 0; i-- {
+		if q == "" || matches(&s.conns[i], q) {
+			idx = append(idx, i)
+		}
+	}
+	a.v.connIdx = idx
+
+	ui.Column(c).Fill().Padding(56, 48, 24).Children(func() {
+		pageHead(c, p, pageConns, func() {
+			ui.SearchField(c, &a.v.query).Placeholder(tr("Host, IP or rule")).Width(220)
+			if ui.Button(c, tr("Close all")).Disabled(len(s.conns) == 0).Clicked() {
+				s.send(ctl.Command{Close: "*"})
+			}
+		})
+		ui.Row(c).Height(36).Padding(0, 4).Gap(16).BorderWidth(0, 0, 1, 0).BorderColor(p.rule).Children(func() {
+			n := strconv.Itoa(len(idx))
+			if q != "" {
+				n += " / " + strconv.Itoa(len(s.conns))
+			}
+			label(c, n+" "+tr("open")).TextColor(p.muted).Grow(1)
+			label(c, tr("Route")).TextColor(p.muted).Width(72)
+			label(c, tr("Time")).TextColor(p.muted).Width(56).TextAlign(ui.End)
+			label(c, "↓").TextColor(p.muted).Width(72).TextAlign(ui.End)
+			label(c, "↑").TextColor(p.muted).Width(72).TextAlign(ui.End)
+			ui.Box(c).Width(30)
+		})
+		a.v.conns.Key = func(i int) any { return s.conns[idx[i]].ID }
+		a.v.conns.KeepOffset = true
+		now := time.Now()
+		ui.List(c, &a.v.conns, len(idx), func(i int) {
+			connRow(c, p, s, &s.conns[idx[i]], now)
+		}).Grow(1).Children(func() {
+			if len(idx) == 0 {
+				empty(c, p, emptyConns(s.phase, q != ""))
+			}
+		})
+	})
+}
+
+func emptyConns(ph phase, searching bool) string {
+	switch {
+	case ph != running:
+		return tr("Connect, and what goes through shows here.")
+	case searching:
+		return tr("Nothing matches.")
+	}
+	return tr("Nothing open.")
+}
+
+func matches(cn *ctl.Connection, q string) bool {
+	return strings.Contains(strings.ToLower(cn.Host), q) || strings.Contains(cn.IP, q) ||
+		strings.Contains(strings.ToLower(cn.Rule), q) || strings.Contains(cn.Route, q)
+}
+
+func connRow(c *ui.Context, p *palette, s *session, cn *ctl.Connection, now time.Time) {
+	row := ui.Row(c).Height(52).Padding(0, 4).Gap(16).BorderWidth(0, 0, 1, 0).BorderColor(p.faint)
+	hot := row.Hovered()
+	row.Background(row.AnimateColor("bg", p.ink.Alpha(0.03*b2f(hot)), ui.Snappy))
+	row.Children(func() {
+		ui.Column(c).Grow(1).Shrink(1).Gap(3).Children(func() {
+			host := cn.Host
+			if host == "" {
+				host = cn.IP
+			}
+			ui.Text(c, host+":"+strconv.Itoa(int(cn.Port))).FontSize(13).FontWeight(500).SingleLine()
+			meta := cn.Network + " · " + cn.Inbound
+			if cn.Rule != "" {
+				meta += " · " + cn.Rule
+			}
+			ui.Text(c, meta).Font(mono).FontSize(10).TextColor(p.muted).SingleLine()
+		})
+		ui.Box(c).Width(72).Children(func() { routeChip(c, p, cn.Route) })
+		ui.Text(c, clock(now.Sub(cn.Start))).Font(mono).FontSize(11).TextColor(p.muted).Width(56).TextAlign(ui.End)
+		for _, b := range [2]uint64{cn.Down, cn.Up} {
+			n, u := size(b)
+			ui.Text(c, n+" "+u).Font(mono).FontSize(11).Width(72).TextAlign(ui.End)
+		}
+		ui.Box(c).Width(30).Opacity(row.AnimateTo("x", b2f(hot), ui.Snappy)).Children(func() {
+			if iconButton(c, p, "x", tr("Close")) {
+				s.send(ctl.Command{Close: cn.ID})
+			}
+		})
+	})
+}
+
+// routeChip is where a connection, or a list, sends traffic.
+func routeChip(c *ui.Context, p *palette, route string) {
+	col := p.muted
+	switch route {
+	case "proxy":
+		col = p.accent
+	case "reject":
+		col = p.danger
+	}
+	ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+		ui.Box(c).Size(5, 5).Background(col)
+		label(c, tr(route)).TextColor(col)
+	})
+}
+
+// empty is the note of a list with nothing in it.
+func empty(c *ui.Context, p *palette, s string) {
+	ui.Column(c).Fill().Center().Padding(48).Children(func() {
+		ui.Text(c, s).Font(serif).Italic().FontSize(22).TextColor(p.muted)
+	})
+}

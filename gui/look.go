@@ -27,9 +27,9 @@ var icons embed.FS
 
 func registerFonts() error {
 	for file, family := range map[string]string{
-		"Geist.ttf":                 "Geist",
-		"GeistMono.ttf":             "Geist Mono",
-		"InstrumentSerif.ttf":       "Instrument Serif",
+		"Geist.ttf":                  "Geist",
+		"GeistMono.ttf":              "Geist Mono",
+		"InstrumentSerif.ttf":        "Instrument Serif",
 		"InstrumentSerif-Italic.ttf": "Instrument Serif",
 	} {
 		b, err := fonts.ReadFile("fonts/" + file)
