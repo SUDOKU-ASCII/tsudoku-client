@@ -121,6 +121,13 @@ func (e *engine) NewDNSPacket(m []byte, _, dst M.Socksaddr, w N.PacketWriter) {
 	}
 }
 
+// ended tells the stack a flow ended, if it asked: its TCP never does.
+func ended(onClose N.CloseHandlerFunc, err error) {
+	if onClose != nil {
+		onClose(err)
+	}
+}
+
 // flowOf describes the flow to dst, routed.
 func (e *engine) flowOf(network string, src, dst M.Socksaddr) (*flow, error) {
 	f := &flow{Network: network, Source: src.AddrPort(), Port: dst.Port}
@@ -153,7 +160,7 @@ func (f *flow) target() string {
 func (e *engine) NewConnectionEx(ctx context.Context, conn net.Conn, src, dst M.Socksaddr, onClose N.CloseHandlerFunc) {
 	if dst.Port == 53 { // DNS over TCP
 		e.ds.serveTCP(conn)
-		onClose(nil)
+		ended(onClose, nil)
 		return
 	}
 	f, err := e.flowOf("tcp", src, dst)
@@ -164,14 +171,14 @@ func (e *engine) NewConnectionEx(ctx context.Context, conn net.Conn, src, dst M.
 	if err != nil {
 		logf(lDebug, "tun › tcp %s → %s: %v", src, dst, err)
 		conn.Close()
-		onClose(err)
+		ended(onClose, err)
 		return
 	}
 	logf(lDebug, "tun › tcp %s → %s · %s", src, f.target(), f.Action)
 	e.flows.add(f, func() { conn.Close(); up.Close() })
 	err = bufio.CopyConn(ctx, conn, bufio.NewInt64CounterConn(up, []*atomic.Int64{&f.down}, []*atomic.Int64{&f.up}))
 	f.done()
-	onClose(err)
+	ended(onClose, err)
 }
 
 // dial reaches f's target as routed: through the server, or directly over
@@ -224,7 +231,7 @@ func (e *engine) NewPacketConnectionEx(ctx context.Context, conn N.PacketConn, s
 	if err != nil {
 		logf(lDebug, "tun › udp %s → %s: %v", src, dst, err)
 		conn.Close()
-		onClose(err)
+		ended(onClose, err)
 		return
 	}
 	logf(lDebug, "tun › udp %s → %s · %s", src, f.target(), f.Action)
@@ -270,7 +277,7 @@ func (e *engine) NewPacketConnectionEx(ctx context.Context, conn N.PacketConn, s
 	b.Release()
 	d.Close()
 	f.done()
-	onClose(err)
+	ended(onClose, err)
 }
 
 // rawUDP is a connected UDP socket as datagrams.
