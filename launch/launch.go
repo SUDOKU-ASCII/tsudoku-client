@@ -96,11 +96,14 @@ func (la *Launcher) Start(st *ctl.Start) (*ctl.Conn, error) {
 }
 
 // Accept waits for the successor a core started on Respawn with token,
-// and sends it st.
+// and sends it st, if not nil: else it waits for one.
 func (la *Launcher) Accept(token string, st *ctl.Start) (*ctl.Conn, error) {
 	c, err := la.l.Accept(token, time.Now().Add(startTimeout), nil)
 	if err != nil {
 		return nil, err
+	}
+	if st == nil {
+		return c, nil
 	}
 	if err := c.Send(st); err != nil {
 		c.Close()

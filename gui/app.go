@@ -224,6 +224,9 @@ func (a *App) connect() {
 		a.toast(tr("Add a node to connect through."))
 		return
 	}
+	if needsRoot(st) && a.ses.useSpare(st) {
+		return
+	}
 	if needsRoot(st) && launch.AsksPassword {
 		a.askRoot(st)
 		return

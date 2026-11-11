@@ -177,7 +177,7 @@ func (a *App) proxyPrefs(c *ui.Context, p *palette, s *profile.Settings, d *pref
 
 func (a *App) tunPrefs(c *ui.Context, p *palette, s *profile.Settings, d *prefs) {
 	part(c, p, "03", tr("TUN & DNS"), tr("TUN takes every app's traffic, and answers DNS itself, so no query leaks."), func() {
-		row(c, p, tr("TUN"), tr("Needs the administrator's password, asked here, once a connection."), func() {
+		row(c, p, tr("TUN"), tr("Needs the administrator's password, asked here, once a launch."), func() {
 			on := s.TUN
 			if ui.Switch(c, &on).Label(tr("TUN")).Changed() {
 				s.TUN = on

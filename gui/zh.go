@@ -181,7 +181,7 @@ var zhs = map[string]string{
 	"Points the system's proxy here while connected; put back as it was after.": "连接时把系统代理指向这里，断开后恢复原样。",
 	"TUN & DNS": "TUN 与 DNS",
 	"TUN takes every app's traffic, and answers DNS itself, so no query leaks.": "TUN 接管所有应用的流量，并自己应答 DNS，查询不会泄漏。",
-	"Needs the administrator's password, asked here, once a connection.":        "需要管理员密码，每次连接时在这里询问一次。",
+	"Needs the administrator's password, asked here, once a launch.":            "需要管理员密码，软件每次启动后在这里询问一次。",
 	"Stack":    "协议栈",
 	"Built-in": "内置",
 	"Try System if the built-in one is slow on this computer.": "如果内置协议栈在这台电脑上较慢，可以改用系统的。",

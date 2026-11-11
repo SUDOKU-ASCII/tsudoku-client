@@ -39,6 +39,7 @@ type session struct {
 
 	phase phase
 	cur   *core // the core running or starting, or nil
+	spare *core // a root core waiting for a Start, or coming: root kept till we quit
 	err   string
 	ready ctl.Ready
 	since time.Time // connected at
@@ -56,10 +57,12 @@ type session struct {
 
 // core is a core process, as its connection.
 type core struct {
-	conn *ctl.Conn
-	root bool // it runs as root, or elevated
-	tun  bool
-	next chan respawn // the successor's Start, given before asking for it
+	conn  *ctl.Conn
+	root  bool // it runs as root, or elevated
+	tun   bool
+	next  chan respawn  // the successor's Start, given before asking for it
+	start *ctl.Start    // a spare's, given before it came
+	hand  *ctl.Handover // a spare's, from its predecessor, once it came
 
 	upTotal, downTotal uint64 // its last report
 }
@@ -67,6 +70,7 @@ type core struct {
 type respawn struct {
 	token string
 	st    *ctl.Start
+	spare *core // the successor as a spare, if st is nil
 }
 
 func newSession(a *App, la *launch.Launcher, sys *sysnet.Manager) *session {
@@ -136,6 +140,11 @@ func (s *session) read(c *core) {
 		if err == nil && ev.Handover != nil {
 			c.conn.Close()
 			r := <-c.next
+			if r.spare != nil {
+				conn, err := s.la.Accept(r.token, nil)
+				s.a.post(func() { s.spareCame(r.spare, ev.Handover, conn, err) })
+				return
+			}
 			r.st.Handover = ev.Handover
 			conn, err := s.la.Accept(r.token, r.st)
 			s.a.post(func() { s.succeeded(c, r.st, conn, err) })
@@ -192,6 +201,16 @@ func (s *session) handle(c *core, ev *ctl.Event) {
 
 // ended is c's end, without a successor.
 func (s *session) ended(c *core, why string) {
+	select {
+	case r := <-c.next: // a successor asked for, that won't come
+		if r.spare != nil {
+			s.ended(r.spare, why)
+		}
+	default:
+	}
+	if s.spare == c {
+		s.spare = nil
+	}
 	if s.cur != c {
 		return
 	}
@@ -264,16 +283,61 @@ func (s *session) respawn(st *ctl.Start) bool {
 		return false
 	}
 	token := ctl.Token()
-	c.next <- respawn{token, st}
+	c.next <- respawn{token: token, st: st}
 	s.phase = starting
 	go c.conn.Send(ctl.Command{Respawn: token})
 	return true
 }
 
-// stop ends the core, and puts the system's settings back.
+// spareCame is the spare n come, with its predecessor's handover, or why
+// it did not; it may have been given its Start already.
+func (s *session) spareCame(n *core, h *ctl.Handover, conn *ctl.Conn, err error) {
+	switch {
+	case err != nil:
+		s.ended(n, err.Error())
+	case s.closed.Load():
+		conn.Close()
+	default:
+		n.conn, n.hand = conn, h
+		go s.read(n)
+		if st := n.start; st != nil {
+			st.Handover = h
+			go conn.Send(st)
+		}
+	}
+}
+
+// useSpare runs st on the spare, if there is one, asking for no root.
+func (s *session) useSpare(st *ctl.Start) bool {
+	c := s.spare
+	if c == nil {
+		return false
+	}
+	s.stop()
+	s.spare, s.cur, s.phase, s.err, c.tun = nil, c, starting, "", st.TUN
+	if c.conn != nil {
+		st.Handover = c.hand
+		go c.conn.Send(st)
+	} else {
+		c.start = st
+	}
+	return true
+}
+
+// stop ends the core, and puts the system's settings back. A root core
+// running hands over to a spare, which waits for the next Start, so the
+// password is asked once a launch.
 func (s *session) stop() {
-	if s.cur == nil {
+	c := s.cur
+	if c == nil {
 		return
+	}
+	if c.root && !launch.Elevated() && s.phase == running && s.spare == nil {
+		token := ctl.Token()
+		s.spare = &core{root: true, next: make(chan respawn, 1)}
+		c.next <- respawn{token: token, spare: s.spare}
+		go c.conn.Send(ctl.Command{Respawn: token})
+		s.cur = nil // its connection closes as it hands over
 	}
 	s.err = ""
 	s.reset()
@@ -342,8 +406,10 @@ func (s *session) system(f func() error) {
 // close ends the session as we quit: the core, and the system's settings
 // put back before we return.
 func (s *session) close() {
-	if c := s.cur; c != nil && c.conn != nil {
-		c.conn.Close()
+	for _, c := range []*core{s.cur, s.spare} {
+		if c != nil && c.conn != nil {
+			c.conn.Close()
+		}
 	}
 	s.closed.Store(true)
 	s.sysmu.Lock()
