@@ -1,7 +1,6 @@
 package gui
 
 import (
-	"fmt"
 	"strconv"
 	"time"
 
@@ -267,11 +266,8 @@ func (a *App) grid(c *ui.Context, p *palette) {
 	ui.Column(c).Width(9 * 24).Gap(14).Children(func() {
 		label(c, tr("Puzzle")).TextColor(p.muted)
 		ui.Box(c).Grow(1).Shrink(1).MinHeight(9 * 12).Draw(func(pt *ui.Painter, r ui.Rect) {
-			key := ui.Span{Text: fmt.Sprintf(tr("No. %d · %d/81"), z.n, z.filled()), Font: serif, Italic: !zh, Size: 13, Color: p.muted}
-			_, kh := pt.MeasureText(0, key)
-			cell := float32(int(min(r.W, r.H-14-kh) / 9))
+			cell := float32(int(min(r.W, r.H) / 9))
 			r = ui.Rect{X: r.X, Y: r.Y, W: 9 * cell, H: 9 * cell}
-			pt.RichText(r.X, r.Y+r.H+14, 0, key)
 			for i, d := range z.cells {
 				if d == 0 {
 					continue

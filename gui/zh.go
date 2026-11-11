@@ -39,7 +39,6 @@ var zhs = map[string]string{
 	"Status":                 "状态",
 	"Traffic":                "流量",
 	"Puzzle":                 "数独",
-	"No. %d · %d/81":         "第 %d 题 · %d/81",
 	"Add a node to begin →":  "添加一个节点开始 →",
 	"Test the latency again": "重新测试延迟",
 	"timed out":              "超时",
