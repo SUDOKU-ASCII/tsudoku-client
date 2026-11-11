@@ -2,6 +2,8 @@ package gui
 
 import (
 	"errors"
+	"io"
+	"net"
 	"runtime"
 	"strings"
 	"sync"
@@ -140,7 +142,11 @@ func (s *session) read(c *core) {
 			return
 		}
 		if err != nil {
-			s.a.post(func() { s.ended(c, "") })
+			why := "" // the core went, or we closed it
+			if !errors.Is(err, io.EOF) && !errors.Is(err, net.ErrClosed) {
+				why = err.Error() // or what it said made no sense
+			}
+			s.a.post(func() { s.ended(c, why) })
 			return
 		}
 		s.a.post(func() { s.handle(c, &ev) })
@@ -189,10 +195,13 @@ func (s *session) ended(c *core, why string) {
 	if s.cur != c {
 		return
 	}
-	if why != "" {
+	switch said := s.lastWords(); {
+	case said != "":
+		s.err = said
+	case why != "":
 		s.err = why
-	} else if s.err == "" {
-		s.err = s.lastWords()
+	case s.err == "":
+		s.err = "the core ended"
 	}
 	s.reset()
 }
@@ -202,7 +211,7 @@ func (s *session) ended(c *core, why string) {
 func (s *session) lastWords() string {
 	said := s.la.LastWords()
 	if said == "" {
-		return "the core ended"
+		return ""
 	}
 	lines := strings.Split(said, "\n")
 	why := ""
