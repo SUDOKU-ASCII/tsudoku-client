@@ -18,6 +18,25 @@ var (
 
 var levelNames = [...]string{"error", "warning", "info", "debug"}
 
+// levelName is a level's name, as ours or mihomo's, as levelNames has
+// it; "" if none.
+func levelName(l string) string {
+	switch l {
+	case "error", "info", "debug", "warning":
+		return l
+	case "warn":
+		return "warning"
+	}
+	return ""
+}
+
+// tell sends ev to the client, if connected.
+func tell(ev ctl.Event) {
+	if c := logTo.Load(); c != nil {
+		c.Send(ev)
+	}
+}
+
 func logf(level int32, format string, a ...any) {
 	if level > logWant.Load() {
 		return

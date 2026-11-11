@@ -270,6 +270,30 @@ func (a *App) setMode(m string) {
 	a.ses.send(ctl.Command{Mode: m})
 }
 
+// told keeps the mode and the log level that the external API set, as
+// if set here.
+func (a *App) told(mode, level string) {
+	s := &a.st.Settings
+	switch mode {
+	case "":
+	case "pac":
+		s.Mode = ""
+	default:
+		s.Mode = mode
+	}
+	switch level {
+	case "":
+	case "info":
+		s.Log = ""
+	case "warning":
+		s.Log = "warn"
+	default:
+		s.Log = level
+	}
+	a.save()
+	a.syncTray()
+}
+
 // setLog changes the level of the logs, at once if a core runs.
 func (a *App) setLog(l string) {
 	a.st.Settings.Log = l

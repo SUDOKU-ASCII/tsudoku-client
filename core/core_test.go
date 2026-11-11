@@ -1,12 +1,16 @@
 package core
 
 import (
+	"encoding/json"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/SUDOKU-ASCII/tsudoku-desktop/ctl"
 	"github.com/SUDOKU-ASCII/tsudoku-desktop/profile"
@@ -163,5 +167,71 @@ func TestStartFails(t *testing.T) {
 	st.Config.PrivateKey, _ = session.GenerateKey()
 	if _, err := start(st); err == nil || !strings.Contains(err.Error(), "address already in use") {
 		t.Fatalf("start: %v", err)
+	}
+}
+
+// The external API's changes of mode and log level reach the client, and
+// its log level is ours.
+func TestExternalTells(t *testing.T) {
+	l, err := ctl.Listen()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	tok := ctl.Token()
+	acc := make(chan *ctl.Conn)
+	go func() { c, _ := l.Accept(tok, time.Now().Add(5*time.Second), nil); acc <- c }()
+	c, err := ctl.Dial(l.Addr(), tok)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	client := <-acc
+	defer client.Close()
+	logTo.Store(c)
+	defer logTo.Store(nil)
+
+	st := &ctl.Start{Config: profile.Defaults()}
+	st.Config.Server, st.Config.Rules = "127.0.0.1:1", []string{}
+	_, st.Config.ServerKey = session.GenerateKey()
+	st.Config.PrivateKey, _ = session.GenerateKey()
+	e, err := start(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.stop()
+	h := e.external()
+	do := func(method, body string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(method, "/configs", strings.NewReader(body)))
+		return rec
+	}
+	if rec := do(http.MethodPatch, `{"mode":"Direct","log-level":"debug"}`); rec.Code != http.StatusNoContent {
+		t.Fatalf("patch: %d %s", rec.Code, rec.Body)
+	}
+	for {
+		var ev ctl.Event
+		if err := client.Recv(&ev); err != nil {
+			t.Fatal(err)
+		}
+		if ev.Mode != "" || ev.Level != "" {
+			if ev.Mode != "direct" || ev.Level != "debug" {
+				t.Fatalf("told %+v", ev)
+			}
+			break
+		}
+	}
+	var cf struct {
+		Mode     string
+		LogLevel string `json:"log-level"`
+	}
+	json.Unmarshal(do(http.MethodGet, "").Body.Bytes(), &cf)
+	if cf.Mode != "direct" || cf.LogLevel != "debug" {
+		t.Fatalf("configs %+v", cf)
+	}
+	for _, body := range []string{`{"mode":"nowhere"}`, `{"log-level":"loud"}`, `{"port":1}`} {
+		if rec := do(http.MethodPatch, body); rec.Code != http.StatusBadRequest {
+			t.Errorf("%s: %d", body, rec.Code)
+		}
 	}
 }

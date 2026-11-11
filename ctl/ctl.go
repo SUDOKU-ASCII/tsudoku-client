@@ -55,6 +55,8 @@ type Event struct {
 	Delay    *Delay       `json:"delay,omitempty"`
 	Lists    []List       `json:"lists,omitzero"`     // never nil when sent
 	Handover *Handover    `json:"handover,omitempty"` // for the successor
+	Mode     string       `json:"mode,omitempty"`     // the mode, as the external API set it
+	Level    string       `json:"level,omitempty"`    // the log level, likewise: error, warning, info or debug
 	Fatal    string       `json:"fatal,omitempty"`    // why the core is ending
 }
 

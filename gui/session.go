@@ -194,6 +194,8 @@ func (s *session) handle(c *core, ev *ctl.Event) {
 		s.lists = ev.Lists
 	case ev.Delay != nil:
 		s.delay, s.delaying = ev.Delay, false
+	case ev.Mode != "" || ev.Level != "":
+		s.a.told(ev.Mode, ev.Level)
 	case ev.Fatal != "":
 		s.err = ev.Fatal
 	}

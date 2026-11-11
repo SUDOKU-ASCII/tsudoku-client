@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -55,6 +56,7 @@ type engine struct {
 	stack   tun.Stack
 	tunName string
 
+	logMu   sync.Mutex         // the client and the API set the level
 	logStop context.CancelFunc // the forwarding of tsudoku's log
 }
 
@@ -399,19 +401,16 @@ func (e *engine) delay(u string) *ctl.Delay {
 // is the core's last words. Its log is internal to it, so it is reached
 // through its API.
 func (e *engine) setLevel(level string) {
-	l := int32(-1)
-	for i, n := range levelNames {
-		if n == level || level == "warn" && i == int(lWarn) {
-			l = int32(i)
-		}
-	}
 	if level == "" {
-		l = lInfo
+		level = "info"
 	}
+	l := int32(slices.Index(levelNames[:], levelName(level)))
 	if l < 0 {
 		logf(lWarn, "core › log: %q: error, warn, info or debug", level)
 		return
 	}
+	e.logMu.Lock()
+	defer e.logMu.Unlock()
 	logWant.Store(l)
 	if e.logStop == nil {
 		r := httptest.NewRequest(http.MethodPatch, "/configs", strings.NewReader(`{"log-level":"error"}`))

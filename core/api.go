@@ -1,8 +1,10 @@
 package core
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -12,16 +14,33 @@ import (
 	"golang.org/x/net/websocket"
 
 	"github.com/SUDOKU-ASCII/tsudoku/route"
+
+	"github.com/SUDOKU-ASCII/tsudoku-desktop/ctl"
 )
 
-// external is the API served to dashboards: tsudoku's, which knows only its
-// proxy's connections, with the TUN's joined to them.
+// external is the API served to dashboards: tsudoku's, its log level ours
+// and its changes told to the client, and with a TUN, the TUN's
+// connections joined to its proxy's.
 func (e *engine) external() http.Handler {
-	if e.flows == nil {
-		return e.h
-	}
 	m := http.NewServeMux()
 	m.Handle("/", e.h)
+	m.HandleFunc("GET /configs", func(w http.ResponseWriter, r *http.Request) {
+		rec := httptest.NewRecorder()
+		e.h.ServeHTTP(rec, r)
+		var c map[string]any
+		if json.Unmarshal(rec.Body.Bytes(), &c) != nil {
+			w.WriteHeader(rec.Code)
+			w.Write(rec.Body.Bytes())
+			return
+		}
+		c["log-level"] = levelNames[logWant.Load()]
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(c)
+	})
+	m.HandleFunc("PATCH /configs", e.patchConfigs)
+	if e.flows == nil {
+		return m
+	}
 	m.HandleFunc("GET /connections", func(w http.ResponseWriter, r *http.Request) {
 		if !isWebSocket(r) {
 			w.Header().Set("Content-Type", "application/json")
@@ -52,6 +71,54 @@ func (e *engine) external() http.Handler {
 		})
 	})
 	return m
+}
+
+// patchConfigs changes the mode, by tsudoku, and the log level, ours, and
+// tells the client of both, as if it had changed them.
+func (e *engine) patchConfigs(w http.ResponseWriter, r *http.Request) {
+	var p map[string]any
+	if json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&p) != nil {
+		fail(w, http.StatusBadRequest, "Body invalid")
+		return
+	}
+	level, _ := p["log-level"].(string)
+	delete(p, "log-level")
+	if level != "" {
+		if level = strings.ToLower(level); level == "silent" {
+			level = "error"
+		}
+		if level = levelName(level); level == "" {
+			fail(w, http.StatusBadRequest, "log-level: error, warning, info or debug")
+			return
+		}
+	}
+	b, _ := json.Marshal(p)
+	r.Body = io.NopCloser(bytes.NewReader(b))
+	rec := httptest.NewRecorder()
+	e.h.ServeHTTP(rec, r)
+	if rec.Code/100 != 2 {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(rec.Code)
+		w.Write(rec.Body.Bytes())
+		return
+	}
+	ev := ctl.Event{Level: level}
+	if _, ok := p["mode"]; ok {
+		ev.Mode = e.rt.Mode()
+	}
+	if level != "" {
+		e.setLevel(level)
+	}
+	if ev.Mode != "" || ev.Level != "" {
+		tell(ev)
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func fail(w http.ResponseWriter, code int, msg string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	json.NewEncoder(w).Encode(map[string]string{"message": msg})
 }
 
 // snapshot is tsudoku's /connections, with the TUN's flows in its form.
