@@ -52,6 +52,7 @@ type view struct {
 	prefs           *prefs // the settings as typed; nil, as saved
 	showSecret      bool
 	lanIP           string
+	tests           map[string]*ctl.Delay // by node ID; nil while testing
 }
 
 const railWidth = 212

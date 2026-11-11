@@ -112,6 +112,8 @@ func TestNodes(t *testing.T) {
 	a.v.page = pageNodes
 	a.st.Nodes[1].Config.HTTPHT.Enable = true
 	a.st.Nodes[2].Config.UDP = "off"
+	a.v.tests = map[string]*ctl.Delay{a.st.Nodes[0].ID: {MS: 48}, a.st.Nodes[1].ID: {MS: 412},
+		a.st.Nodes[2].ID: {Error: "timeout"}}
 	snap(t, "nodes", a.view, 1040, 680, false)
 	a.st.Nodes[0].Config.ServerKey = "Xk87sqxvH-zGhQ2mV0bW4n9sJcT1yLpR6eFuA3dK5oI"
 	a.st.Nodes[0].Config.PrivateKey = "5sGfww_peZlbRXrdQEgz4fOdA1yM6aS65Jcm9mGjA0o"

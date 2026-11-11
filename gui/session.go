@@ -192,6 +192,8 @@ func (s *session) handle(c *core, ev *ctl.Event) {
 		s.conns = ev.Conns
 	case ev.Lists != nil:
 		s.lists = ev.Lists
+	case ev.Delay != nil && ev.Delay.ID != "":
+		s.a.tested(ev.Delay)
 	case ev.Delay != nil:
 		s.delay, s.delaying = ev.Delay, false
 	case ev.Mode != "" || ev.Level != "":
@@ -287,6 +289,7 @@ func (s *session) respawn(st *ctl.Start) bool {
 	token := ctl.Token()
 	c.next <- respawn{token: token, st: st}
 	s.phase = starting
+	s.a.untested("the core restarted") // its tests' results won't come
 	go c.conn.Send(ctl.Command{Respawn: token})
 	return true
 }
@@ -352,6 +355,7 @@ func (s *session) reset() {
 	s.cur, s.phase, s.ready = nil, idle, ctl.Ready{}
 	s.since, s.up, s.down, s.conns, s.delay, s.delaying = time.Time{}, 0, 0, nil, nil, false
 	s.rate = ring{}
+	s.a.untested("the core ended")
 	s.restoreSystem()
 	s.a.stopped()
 }

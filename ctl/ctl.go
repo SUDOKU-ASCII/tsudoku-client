@@ -30,6 +30,7 @@ type Start struct {
 	TUN      bool           `json:"tun"`
 	Stack    string         `json:"stack,omitempty"`    // the TUN's: go ("") or system
 	Handover *Handover      `json:"handover,omitempty"` // a predecessor's
+	Tests    []Test         `json:"tests,omitempty"`    // only these to run, then end
 }
 
 // Command is a later instruction. Respawn asks the core to end and start
@@ -42,6 +43,7 @@ type Command struct {
 	Conns   bool   `json:"conns,omitempty"`   // ask for the connections
 	Close   string `json:"close,omitempty"`   // close the connection of that ID, or "*" all
 	Delay   string `json:"delay,omitempty"`   // test the node with this URL
+	Test    *Test  `json:"test,omitempty"`    // test another node, past the TUN
 	Lists   bool   `json:"lists,omitempty"`   // ask for the rule lists
 	Refresh string `json:"refresh,omitempty"` // download the list of that name again
 }
@@ -84,8 +86,18 @@ type Connection struct {
 	Down    uint64    `json:"down"`
 }
 
-// Delay is a test's result: the time to a response through the node.
+// Test is a node to test with a HEAD of URL, as Delay tests the one in
+// use: a new client, which ends with the test.
+type Test struct {
+	ID     string         `json:"id"`
+	URL    string         `json:"url"`
+	Config profile.Config `json:"config"`
+}
+
+// Delay is a test's result: the time to a response through the node, of
+// the Test of ID, or "" the one in use.
 type Delay struct {
+	ID    string `json:"id,omitempty"`
 	MS    int    `json:"ms"`
 	Error string `json:"error,omitempty"`
 }

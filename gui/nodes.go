@@ -7,7 +7,9 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
+	"github.com/SUDOKU-ASCII/tsudoku-desktop/ctl"
 	"github.com/SUDOKU-ASCII/tsudoku-desktop/profile"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/transfer"
@@ -21,7 +23,17 @@ import (
 
 func (a *App) nodes(c *ui.Context, p *palette) {
 	ui.Column(c).Fill().Padding(56, 48, 24).Children(func() {
+		if a.v.edit == nil && a.v.qr == "" {
+			c.OnWindowShortcut(ui.Cmd, ui.KeyV, func() { a.paste(mygo.Clipboard.ReadText()) })
+		}
 		pageHead(c, p, pageNodes, func() {
+			if len(a.st.Nodes) > 0 && ui.Button(c, tr("Test all")).Clicked() {
+				ids := make([]string, len(a.st.Nodes))
+				for i, n := range a.st.Nodes {
+					ids[i] = n.ID
+				}
+				a.test(ids...)
+			}
 			if ui.Button(c, tr("Paste link")).Clicked() {
 				a.paste(mygo.Clipboard.ReadText())
 			}
@@ -68,6 +80,7 @@ func (a *App) nodeRow(c *ui.Context, p *palette, i int) {
 			ui.Text(c, t).Font(mono).FontSize(10).LetterSpacing(0.4).TextColor(p.muted).
 				Padding(3, 7).Border(1, p.rule).Radius(3).NoWrap()
 		}
+		a.latency(c, p, n.ID)
 		ui.Row(c).Gap(2).Opacity(row.AnimateTo("tools", b2f(hot), ui.Snappy)).Children(func() {
 			if iconButton(c, p, "qr-code", tr("Share")) {
 				a.v.qr = n.ID
@@ -84,6 +97,98 @@ func (a *App) nodeRow(c *ui.Context, p *palette, i int) {
 	})
 	if row.Clicked() {
 		a.use(n.ID)
+	}
+}
+
+// latency is a node's last test, which a click runs again.
+func (a *App) latency(c *ui.Context, p *palette, id string) {
+	d, tested := a.v.tests[id]
+	b := ui.Box(c.Key("latency")).Width(64).Height(30).Center().Radius(5).Cursor(ui.CursorPointer).
+		Focusable().Label(tr("Test the latency")).Tooltip(tr("Test the latency"))
+	b.Background(b.AnimateColor("bg", p.ink.Alpha(0.07*b2f(b.Hovered() || b.Pressed())), ui.Snappy))
+	s, col, op := "— ms", p.muted, float32(0.5)
+	switch {
+	case !tested:
+	case d == nil:
+		op = 0.3 + 0.7*b.Loop("wait", time.Second, ui.Bounce(ui.EaseInOut))
+	case d.Error == "timeout":
+		s, col, op = tr("timed out"), p.danger, 1
+	case d.Error != "":
+		s, col, op = tr("failed"), p.danger, 1
+		b.Tooltip(d.Error)
+	default:
+		s, col, op = strconv.Itoa(d.MS)+" ms", p.ink, 1
+		if d.MS >= 800 {
+			col = p.danger
+		} else if d.MS >= 300 {
+			col = p.accent
+		}
+	}
+	b.Children(func() {
+		ui.Text(c, s).Font(mono).FontSize(11).TextColor(col).Opacity(op).NoWrap().
+			ContentTransition(ui.ContentTransition{Numeric: true})
+	})
+	if b.Clicked() {
+		a.test(id)
+	}
+}
+
+// test tests the nodes of ids, each through a client of its own: by the
+// core if one runs, which dials past its TUN, else by a core started for
+// the tests alone.
+func (a *App) test(ids ...string) {
+	if a.v.tests == nil {
+		a.v.tests = map[string]*ctl.Delay{}
+	}
+	var l []ctl.Test
+	for _, id := range ids {
+		n := a.st.Node(id)
+		if d, ok := a.v.tests[id]; n == nil || ok && d == nil {
+			continue // gone, or being tested
+		}
+		a.v.tests[id] = nil
+		l = append(l, ctl.Test{ID: id, URL: probeURL, Config: a.st.Settings.Effective(n)})
+	}
+	if len(l) == 0 {
+		return
+	}
+	if s := a.ses; s.phase == running {
+		for i := range l {
+			s.send(ctl.Command{Test: &l[i]})
+		}
+		return
+	}
+	go func() {
+		conn, err := a.la.Start(&ctl.Start{Tests: l})
+		for err == nil {
+			var ev ctl.Event
+			if err = conn.Recv(&ev); err == nil && ev.Delay != nil {
+				a.post(func() { a.tested(ev.Delay) })
+			}
+		}
+		why := "the core ended"
+		if conn != nil {
+			conn.Close()
+		} else {
+			why = err.Error()
+		}
+		a.post(func() { a.untested(why) })
+	}()
+}
+
+// untested fails the tests that never came back, for why.
+func (a *App) untested(why string) {
+	for id, d := range a.v.tests {
+		if d == nil {
+			a.v.tests[id] = &ctl.Delay{ID: id, Error: why}
+		}
+	}
+}
+
+// tested keeps a test's result.
+func (a *App) tested(d *ctl.Delay) {
+	if _, ok := a.v.tests[d.ID]; ok {
+		a.v.tests[d.ID] = d
 	}
 }
 

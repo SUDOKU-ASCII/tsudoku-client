@@ -84,6 +84,10 @@ func Run(control, tokenFile string) error {
 	}
 	logWant.Store(lInfo)
 	logTo.Store(c)
+	if st.Tests != nil {
+		tests(c, st.Tests)
+		return nil
+	}
 	e, err := start(&st)
 	if err != nil {
 		c.Send(ctl.Event{Fatal: err.Error()})
@@ -117,27 +121,9 @@ func start(st *ctl.Start) (e *engine, err error) {
 			undo.stop()
 		}
 	}()
-	ht := &cfg.HTTPHT
-	if cfg.UDP != "off" && cfg.UDP != "on" && cfg.UDP != "force" {
-		return nil, fmt.Errorf(`udp: %q: "off", "on" or "force"`, cfg.UDP)
-	}
-	if ht.Enable && ht.Host == "" {
-		ht.Host = "http://" + cfg.Server
-	}
-	h3 := ht.Enable && cfg.UDP == "force" // httpht over HTTP/3
-	if h3 && !strings.HasPrefix(ht.Host, "https://") {
-		return nil, fmt.Errorf(`udp: "force" with httpht takes HTTP/3, which needs an https host, not %q`, ht.Host)
-	}
-	if ht.Enable && cfg.Server == "" {
-		u, err := url.Parse(ht.Host)
-		if err != nil {
-			return nil, err
-		}
-		port := u.Port()
-		if port == "" {
-			port = map[string]string{"http": "80", "https": "443"}[u.Scheme]
-		}
-		cfg.Server = net.JoinHostPort(u.Hostname(), port)
+	h3, err := prepare(cfg)
+	if err != nil {
+		return nil, err
 	}
 	hc, err := session.NewClient(cfg.ServerKey, cfg.PrivateKey, cfg.PaddingRate)
 	if err != nil {
@@ -179,15 +165,10 @@ func start(st *ctl.Start) (e *engine, err error) {
 	cl.Router, cl.DNS, cl.Track = e.rt, e.dns, proxy.NewTracker()
 	e.cl = cl
 	switch {
-	case ht.Enable:
-		dial := func(ctx context.Context, network, _ string) (net.Conn, error) {
+	case cfg.HTTPHT.Enable:
+		cl.Dial = httphtDial(cfg, h3, func(ctx context.Context, network, _ string) (net.Conn, error) {
 			return e.dns.Dial(ctx, network, server)
-		}
-		if h3 {
-			cl.Dial = httpht.NewH3Dialer(ht.Host, cfg.ServerKey, dial).Dial
-		} else {
-			cl.Dial = httpht.NewDialer(ht.Host, cfg.ServerKey, dial).Dial
-		}
+		})
 	case cfg.UDP == "on":
 		cl.OpenUDP = cl.DialUDP
 	case cfg.UDP == "force":
@@ -239,6 +220,42 @@ func start(st *ctl.Start) (e *engine, err error) {
 	return e, nil
 }
 
+// prepare checks cfg and fills in what it leaves to be worked out,
+// reporting whether httpht runs over HTTP/3.
+func prepare(cfg *profile.Config) (h3 bool, err error) {
+	ht := &cfg.HTTPHT
+	if cfg.UDP != "off" && cfg.UDP != "on" && cfg.UDP != "force" {
+		return false, fmt.Errorf(`udp: %q: "off", "on" or "force"`, cfg.UDP)
+	}
+	if ht.Enable && ht.Host == "" {
+		ht.Host = "http://" + cfg.Server
+	}
+	h3 = ht.Enable && cfg.UDP == "force"
+	if h3 && !strings.HasPrefix(ht.Host, "https://") {
+		return false, fmt.Errorf(`udp: "force" with httpht takes HTTP/3, which needs an https host, not %q`, ht.Host)
+	}
+	if ht.Enable && cfg.Server == "" {
+		u, err := url.Parse(ht.Host)
+		if err != nil {
+			return false, err
+		}
+		port := u.Port()
+		if port == "" {
+			port = map[string]string{"http": "80", "https": "443"}[u.Scheme]
+		}
+		cfg.Server = net.JoinHostPort(u.Hostname(), port)
+	}
+	return h3, nil
+}
+
+// httphtDial connects to the server over httpht, dial reaching its host.
+func httphtDial(cfg *profile.Config, h3 bool, dial func(context.Context, string, string) (net.Conn, error)) func() (net.Conn, error) {
+	if h3 {
+		return httpht.NewH3Dialer(cfg.HTTPHT.Host, cfg.ServerKey, dial).Dial
+	}
+	return httpht.NewDialer(cfg.HTTPHT.Host, cfg.ServerKey, dial).Dial
+}
+
 // stop undoes what the system sees: the TUN and its routes, and the
 // listeners, so that a successor may take them. The rest ends with the
 // process.
@@ -286,6 +303,8 @@ func (e *engine) serve(c *ctl.Conn) string {
 			e.closeConn(cmd.Close)
 		case cmd.Delay != "":
 			go func(u string) { c.Send(ctl.Event{Delay: e.delay(u)}) }(cmd.Delay)
+		case cmd.Test != nil:
+			go func(t *ctl.Test) { c.Send(ctl.Event{Delay: e.test(t)}) }(cmd.Test)
 		case cmd.Lists:
 			c.Send(ctl.Event{Lists: e.lists()})
 		case cmd.Refresh != "":
@@ -371,10 +390,15 @@ func (e *engine) lists() []ctl.List {
 }
 
 // delay times a HEAD of u through the server, a new connection each time.
-func (e *engine) delay(u string) *ctl.Delay {
-	ctx, cancel := context.WithTimeout(e.ctx, 10*time.Second)
+func (e *engine) delay(u string) *ctl.Delay { return head(e.ctx, e.cl, u) }
+
+const testTimeout = 10 * time.Second
+
+// head times a HEAD of u through cl.
+func head(ctx context.Context, cl *proxy.Client, u string) *ctl.Delay {
+	ctx, cancel := context.WithTimeout(ctx, testTimeout)
 	defer cancel()
-	tr := &http.Transport{DialContext: e.cl.DialProxy, DisableKeepAlives: true, ForceAttemptHTTP2: true}
+	tr := &http.Transport{DialContext: cl.DialProxy, DisableKeepAlives: true, ForceAttemptHTTP2: true}
 	defer tr.CloseIdleConnections()
 	start := time.Now()
 	req, err := http.NewRequestWithContext(ctx, http.MethodHead, u, nil)
