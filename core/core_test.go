@@ -1,10 +1,16 @@
 package core
 
 import (
+	"net"
 	"net/netip"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
+
+	"github.com/SUDOKU-ASCII/tsudoku-desktop/ctl"
+	"github.com/SUDOKU-ASCII/tsudoku-desktop/profile"
+	"github.com/SUDOKU-ASCII/tsudoku/session"
 
 	"golang.org/x/net/dns/dnsmessage"
 )
@@ -141,5 +147,21 @@ func TestNameservers(t *testing.T) {
 	got = nameservers([]byte(scutil), "nameserver")
 	if !slices.Equal(got, []netip.Addr{netip.MustParseAddr("10.0.0.1")}) {
 		t.Errorf("scutil: %v", got)
+	}
+}
+
+// A core that can't start says why, and undoes what it did.
+func TestStartFails(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	st := &ctl.Start{Config: profile.Defaults()}
+	st.Config.Server, st.Config.Listen = "127.0.0.1:1", ln.Addr().String()
+	_, st.Config.ServerKey = session.GenerateKey()
+	st.Config.PrivateKey, _ = session.GenerateKey()
+	if _, err := start(st); err == nil || !strings.Contains(err.Error(), "address already in use") {
+		t.Fatalf("start: %v", err)
 	}
 }

@@ -108,9 +108,10 @@ func start(st *ctl.Start) (e *engine, err error) {
 	cfg := &st.Config
 	e = &engine{st: st, cfg: cfg}
 	e.ctx, e.cancel = context.WithCancel(context.Background())
+	undo := e // e is nil once an error is returned
 	defer func() {
 		if err != nil {
-			e.stop()
+			undo.stop()
 		}
 	}()
 	ht := &cfg.HTTPHT
