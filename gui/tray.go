@@ -2,7 +2,7 @@ package gui
 
 import (
 	"bytes"
-	"image"
+	_ "embed"
 	"image/color"
 	"image/png"
 	"runtime"
@@ -118,28 +118,21 @@ func (a *App) trayMenu() *mygo.Menu {
 // modeNames are the routing modes, as the settings name them.
 var modeNames = []struct{ mode, label string }{{"", "Rule"}, {"global", "Global"}, {"direct", "Direct"}}
 
-// trayIcon is the menu bar's glyph, off and on: a 3×3 grid, its cells
-// outlined while offline and filled once connected. A template, so the
-// system inks it.
-var trayIcon = [2][]byte{gridIcon(false), gridIcon(true)}
+// trayIcon is the menu bar's glyph, off and on: the logo, faint while
+// offline. A template, so the system inks it by its alpha alone, and the
+// logo's white eyes are holes in it.
+var trayIcon = [2][]byte{logoIcon(0.4), logoIcon(1)}
 
-func gridIcon(on bool) []byte {
-	const size, cell, gap, stroke = 36, 8, 2, 2
-	img := image.NewNRGBA(image.Rect(0, 0, size, size))
-	ink := color.NRGBA{A: 255}
-	o := (size - 3*cell - 2*gap) / 2
-	for r := range 3 {
-		for c := range 3 {
-			x0, y0 := o+c*(cell+gap), o+r*(cell+gap)
-			for y := y0; y < y0+cell; y++ {
-				for x := x0; x < x0+cell; x++ {
-					edge := x < x0+stroke || x >= x0+cell-stroke || y < y0+stroke || y >= y0+cell-stroke
-					if on || edge {
-						img.SetNRGBA(x, y, ink)
-					}
-				}
-			}
-		}
+//go:embed logo.svg
+var logoSVG []byte
+
+func logoIcon(alpha float64) []byte {
+	const size = 36
+	img := ui.MustParseSVG(logoSVG).Image(size, size, color.Black)
+	for i := 0; i < len(img.Pix); i += 4 {
+		p := img.Pix[i : i+4]
+		a := float64(p[3]) * (1 - float64(p[0])/255) * alpha // white is none
+		p[0], p[1], p[2], p[3] = 0, 0, 0, uint8(a)
 	}
 	var b bytes.Buffer
 	png.Encode(&b, img)
