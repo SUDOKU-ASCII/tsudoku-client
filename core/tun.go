@@ -109,16 +109,25 @@ func (e *engine) NewDNSPacket(m []byte, _, dst M.Socksaddr, w N.PacketWriter) {
 	resp, q, local := e.ds.answer(m)
 	switch {
 	case resp != nil:
-		w.WritePacket(buf.As(resp), dst)
+		w.WritePacket(packet(w, resp), dst)
 	case q != nil && e.ds.acquire():
 		m = append([]byte(nil), m...) // the stack's buffer is not ours past the call
 		go func() {
 			defer e.ds.release()
 			if resp := e.ds.forward(m, q, local, false); resp != nil {
-				w.WritePacket(buf.As(resp), dst)
+				w.WritePacket(packet(w, resp), dst)
 			}
 		}()
 	}
+}
+
+// packet is p as w writes it, with the room w puts its headers in.
+func packet(w N.PacketWriter, p []byte) *buf.Buffer {
+	front := N.CalculateFrontHeadroom(w)
+	b := buf.NewSize(front + len(p) + N.CalculateRearHeadroom(w))
+	b.Resize(front, 0)
+	b.Write(p)
+	return b
 }
 
 // ended tells the stack a flow ended, if it asked: its TCP never does.
@@ -251,9 +260,7 @@ func (e *engine) NewPacketConnectionEx(ctx context.Context, conn N.PacketConn, s
 				p = p[n:]
 			}
 			f.down.Add(int64(len(p)))
-			b := buf.NewSize(len(p))
-			b.Write(p)
-			if conn.WritePacket(b, dst) != nil {
+			if conn.WritePacket(packet(conn, p), dst) != nil {
 				return
 			}
 		}

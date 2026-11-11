@@ -5,8 +5,11 @@ import (
 	"io"
 	"net"
 	"net/netip"
+	"sync"
 	"testing"
+	"time"
 
+	"github.com/sagernet/sing/common/buf"
 	"github.com/sagernet/sing/common/bufio"
 	M "github.com/sagernet/sing/common/metadata"
 
@@ -59,3 +62,66 @@ func TestFlowsWithoutOnClose(t *testing.T) {
 	e.NewPacketConnectionEx(e.ctx, bufio.NewPacketConn(pc), M.ParseSocksaddr("172.19.0.1:50000"),
 		M.ParseSocksaddr("198.18.0.9:443"), nil)
 }
+
+// The stack writes its headers in front of a datagram, in the room it
+// asks for.
+func TestUDPHeadroom(t *testing.T) {
+	rt, err := route.New("direct", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := &engine{ctx: context.Background(), rt: rt, phys: &physical{}, fake: newFakeIPs(nil), flows: newFlows()}
+	echo, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer echo.Close()
+	go func() {
+		b := make([]byte, 64)
+		n, from, err := echo.ReadFrom(b)
+		if err == nil {
+			echo.WriteTo(b[:n], from)
+		}
+	}()
+	c := &stackConn{in: make(chan []byte, 1), out: make(chan string, 1), closed: make(chan struct{})}
+	c.in <- []byte("hi")
+	go e.NewPacketConnectionEx(e.ctx, c, M.ParseSocksaddr("172.19.0.1:50000"),
+		M.SocksaddrFromNetIP(netip.MustParseAddrPort(echo.LocalAddr().String())), nil)
+	if got := <-c.out; got != "hi" {
+		t.Fatalf("echo: %q", got)
+	}
+	c.Close()
+}
+
+// stackConn is a flow as the stack gives it, wanting 28 bytes in front.
+type stackConn struct {
+	in     chan []byte
+	out    chan string
+	closed chan struct{}
+	once   sync.Once
+}
+
+func (c *stackConn) FrontHeadroom() int { return 28 }
+
+func (c *stackConn) ReadPacket(b *buf.Buffer) (M.Socksaddr, error) {
+	select {
+	case p := <-c.in:
+		b.Write(p)
+		return M.Socksaddr{}, nil
+	case <-c.closed:
+		return M.Socksaddr{}, net.ErrClosed
+	}
+}
+
+func (c *stackConn) WritePacket(b *buf.Buffer, _ M.Socksaddr) error {
+	defer b.Release()
+	b.ExtendHeader(28)
+	c.out <- string(b.Bytes()[28:])
+	return nil
+}
+
+func (c *stackConn) Close() error                     { c.once.Do(func() { close(c.closed) }); return nil }
+func (c *stackConn) LocalAddr() net.Addr              { return nil }
+func (c *stackConn) SetDeadline(time.Time) error      { return nil }
+func (c *stackConn) SetReadDeadline(time.Time) error  { return nil }
+func (c *stackConn) SetWriteDeadline(time.Time) error { return nil }
