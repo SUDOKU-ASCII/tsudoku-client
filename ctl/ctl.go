@@ -157,12 +157,61 @@ func Dial(addr, token string) (*Conn, error) {
 	return newConn(c, bufio.NewReaderSize(c, 64<<10)), nil
 }
 
-// Listener waits for cores.
-type Listener struct{ ln net.Listener }
+// Listener waits for cores, any number at once, each by its token.
+type Listener struct {
+	ln      net.Listener
+	mu      sync.Mutex
+	waiting map[string]chan *Conn
+}
 
 func Listen() (*Listener, error) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	return &Listener{ln}, err
+	if err != nil {
+		return nil, err
+	}
+	l := &Listener{ln: ln, waiting: map[string]chan *Conn{}}
+	go l.serve()
+	return l, nil
+}
+
+// serve gives each connection to the Accept waiting for its token, and
+// closes the rest.
+func (l *Listener) serve() {
+	for {
+		c, err := l.ln.Accept()
+		if err != nil {
+			if errors.Is(err, net.ErrClosed) {
+				return
+			}
+			continue
+		}
+		go func() {
+			c.SetReadDeadline(time.Now().Add(5 * time.Second))
+			r := bufio.NewReaderSize(c, 64<<10)
+			line, err := r.ReadSlice('\n')
+			if err == nil {
+				c.SetReadDeadline(time.Time{})
+				if w := l.take(line[:len(line)-1]); w != nil {
+					w <- newConn(c, r)
+					return
+				}
+			}
+			c.Close()
+		}()
+	}
+}
+
+// take removes and returns the wait for token, if any.
+func (l *Listener) take(token []byte) chan *Conn {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for t, w := range l.waiting {
+		if subtle.ConstantTimeCompare(token, []byte(t)) == 1 {
+			delete(l.waiting, t)
+			return w
+		}
+	}
+	return nil
 }
 
 func (l *Listener) Addr() string { return l.ln.Addr().String() }
@@ -182,41 +231,28 @@ func Token() string {
 
 var ErrTimeout = errors.New("ctl: the core did not start")
 
-// Accept returns the core proving token, ignoring any other connection,
-// unless none arrives before the deadline or abort is closed.
+// Accept returns the core proving token, unless none does before the
+// deadline or abort is closed.
 func (l *Listener) Accept(token string, deadline time.Time, abort <-chan struct{}) (*Conn, error) {
-	type result struct {
-		c   *Conn
-		err error
-	}
-	done := make(chan result, 1)
-	go func() {
-		for {
-			l.ln.(*net.TCPListener).SetDeadline(deadline)
-			c, err := l.ln.Accept()
-			if err != nil {
-				done <- result{err: ErrTimeout}
-				return
-			}
-			c.SetReadDeadline(time.Now().Add(5 * time.Second))
-			r := bufio.NewReaderSize(c, 64<<10)
-			line, err := r.ReadSlice('\n')
-			if err == nil && subtle.ConstantTimeCompare(line[:len(line)-1], []byte(token)) == 1 {
-				c.SetReadDeadline(time.Time{})
-				done <- result{c: newConn(c, r)}
-				return
-			}
-			c.Close()
-		}
-	}()
+	w := make(chan *Conn, 1)
+	l.mu.Lock()
+	l.waiting[token] = w
+	l.mu.Unlock()
+	t := time.NewTimer(time.Until(deadline))
+	defer t.Stop()
 	select {
-	case r := <-done:
-		return r.c, r.err
+	case c := <-w:
+		return c, nil
+	case <-t.C:
 	case <-abort:
-		l.ln.(*net.TCPListener).SetDeadline(time.Now())
-		if r := <-done; r.c != nil {
-			r.c.Close()
-		}
-		return nil, ErrTimeout
 	}
+	l.mu.Lock()
+	delete(l.waiting, token)
+	l.mu.Unlock()
+	select {
+	case c := <-w: // came as we gave up
+		c.Close()
+	default:
+	}
+	return nil, ErrTimeout
 }
