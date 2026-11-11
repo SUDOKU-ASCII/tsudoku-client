@@ -84,8 +84,8 @@ func (a *App) settingsPage(c *ui.Context, p *palette) {
 				a.proxyPrefs(c, p, s, d)
 				a.tunPrefs(c, p, s, d)
 				a.apiPrefs(c, p, s, d)
-				part(c, p, "05", tr("Logs"), tr("What the core tells, from errors alone to everything."), func() {
-					row(c, p, tr("Level"), tr("Debug is for finding a fault; it tells a lot."), func() {
+				part(c, p, "05", tr("Logs"), func() {
+					row(c, p, tr("Level"), "", func() {
 						if l, ok := choice(c, p, "log", logIndex(s.Log), tr("Errors"), tr("Warnings"), tr("Info"), tr("Debug")); ok {
 							a.setLog(logLevels[l])
 						}
@@ -113,7 +113,7 @@ func (a *App) settingsPage(c *ui.Context, p *palette) {
 }
 
 func (a *App) general(c *ui.Context, p *palette, s *profile.Settings) {
-	part(c, p, "01", tr("General"), tr("How tsudoku looks, and when it opens."), func() {
+	part(c, p, "01", tr("General"), func() {
 		row(c, p, tr("Language"), "", func() {
 			if i, ok := choice(c, p, "lang", index(langs[:], s.Lang), tr("System"), "English", "中文"); ok {
 				s.Lang = langs[i]
@@ -129,14 +129,14 @@ func (a *App) general(c *ui.Context, p *palette, s *profile.Settings) {
 				a.save()
 			}
 		})
-		row(c, p, tr("Open at login"), tr("Starts in the menu bar, without a window."), func() {
+		row(c, p, tr("Open at login"), "", func() {
 			on := s.Login
 			if ui.Switch(c, &on).Label(tr("Open at login")).Changed() {
 				a.setLogin(on)
 			}
 		})
 		if runtime.GOOS == "darwin" {
-			row(c, p, tr("Speed in the menu bar"), tr("The download and upload rates beside the icon, while connected."), func() {
+			row(c, p, tr("Speed in the menu bar"), "", func() {
 				on := s.Speed
 				if ui.Switch(c, &on).Label(tr("Speed in the menu bar")).Changed() {
 					s.Speed = on
@@ -149,16 +149,16 @@ func (a *App) general(c *ui.Context, p *palette, s *profile.Settings) {
 }
 
 func (a *App) proxyPrefs(c *ui.Context, p *palette, s *profile.Settings, d *prefs) {
-	part(c, p, "02", tr("Proxy"), tr("A SOCKS5 and HTTP proxy, on one port, for the apps that ask for one."), func() {
-		row(c, p, tr("Port"), tr("The SOCKS5 and HTTP proxy's."), func() {
+	part(c, p, "02", tr("Proxy"), func() {
+		row(c, p, tr("Port"), "", func() {
 			underline(c, p, &d.port).Font(mono).Width(96).TextAlign(ui.End).
 				Placeholder(strconv.Itoa(profile.DefaultPort)).Label(tr("Port"))
 		})
-		hint := tr("Other devices of this network may use the proxy.")
+		at := "" // where other devices reach the proxy
 		if s.LAN && a.v.lanIP != "" {
-			hint = tr("Other devices reach it at ") + net.JoinHostPort(a.v.lanIP, portOf(s))
+			at = net.JoinHostPort(a.v.lanIP, portOf(s))
 		}
-		row(c, p, tr("Local network"), hint, func() {
+		row(c, p, tr("Local network"), at, func() {
 			on := s.LAN
 			if ui.Switch(c, &on).Label(tr("Local network")).Changed() {
 				s.LAN = on
@@ -166,7 +166,7 @@ func (a *App) proxyPrefs(c *ui.Context, p *palette, s *profile.Settings, d *pref
 				a.restart()
 			}
 		})
-		row(c, p, tr("System proxy"), tr("Points the system's proxy here while connected; put back as it was after."), func() {
+		row(c, p, tr("System proxy"), "", func() {
 			on := s.Proxy
 			if ui.Switch(c, &on).Label(tr("System proxy")).Changed() {
 				a.setProxy(on)
@@ -176,8 +176,8 @@ func (a *App) proxyPrefs(c *ui.Context, p *palette, s *profile.Settings, d *pref
 }
 
 func (a *App) tunPrefs(c *ui.Context, p *palette, s *profile.Settings, d *prefs) {
-	part(c, p, "03", tr("TUN & DNS"), tr("TUN takes every app's traffic, and answers DNS itself, so no query leaks."), func() {
-		row(c, p, tr("TUN"), tr("Needs the administrator's password, asked here, once a launch."), func() {
+	part(c, p, "03", tr("TUN & DNS"), func() {
+		row(c, p, tr("TUN"), "", func() {
 			on := s.TUN
 			if ui.Switch(c, &on).Label(tr("TUN")).Changed() {
 				s.TUN = on
@@ -185,7 +185,7 @@ func (a *App) tunPrefs(c *ui.Context, p *palette, s *profile.Settings, d *prefs)
 				a.restart()
 			}
 		})
-		row(c, p, tr("Stack"), tr("Try System if the built-in one is slow on this computer."), func() {
+		row(c, p, tr("Stack"), "", func() {
 			i := 0
 			if s.Stack == "system" {
 				i = 1
@@ -199,7 +199,7 @@ func (a *App) tunPrefs(c *ui.Context, p *palette, s *profile.Settings, d *prefs)
 			}
 		})
 		ui.Column(c).Padding(16, 0).Gap(10).BorderWidth(0, 0, 1, 0).BorderColor(p.faint).Children(func() {
-			name(c, tr("DNS servers"), tr("For nodes without their own, asked over HTTPS through the node. None: AliDNS and DNSPod, Cloudflare, Google."))
+			name(c, tr("DNS servers"), "")
 			ui.TextArea(c, &d.dns).Lines(2, 6).Font(mono).FontSize(12).
 				Placeholder("https://1.1.1.1/dns-query\nhttps://dns.google/dns-query").Label(tr("DNS servers"))
 		})
@@ -207,14 +207,14 @@ func (a *App) tunPrefs(c *ui.Context, p *palette, s *profile.Settings, d *prefs)
 }
 
 func (a *App) apiPrefs(c *ui.Context, p *palette, s *profile.Settings, d *prefs) {
-	part(c, p, "04", tr("External API"), tr("mihomo's API, for dashboards and scripts. Off while no address is set."), func() {
-		row(c, p, tr("Listen"), tr("An IP and a port. Beyond 127.0.0.1, it needs a secret."), func() {
+	part(c, p, "04", tr("External API"), func() {
+		row(c, p, tr("Listen"), "", func() {
 			slot(c, func() {
 				underline(c, p, &d.listen).Font(mono).Grow(1).Placeholder("127.0.0.1:9090").Label(tr("Listen"))
 				ui.Box(c).Width(64)
 			})
 		})
-		row(c, p, tr("Secret"), tr("Asked of every request, as a bearer token."), func() {
+		row(c, p, tr("Secret"), "", func() {
 			slot(c, func() {
 				in := underline(c, p, &d.secret).Font(mono).Grow(1).Label(tr("Secret"))
 				if !a.v.showSecret {
@@ -233,7 +233,7 @@ func (a *App) apiPrefs(c *ui.Context, p *palette, s *profile.Settings, d *prefs)
 				}
 			})
 		})
-		row(c, p, tr("Dashboard"), tr("A dashboard's folder, served at /ui/."), func() {
+		row(c, p, tr("Dashboard"), "", func() {
 			slot(c, func() {
 				underline(c, p, &d.folder).Font(mono).Grow(1).Shrink(1).Placeholder(tr("None")).Label(tr("Dashboard")).SingleLine()
 				if iconButton(c, p, "folder-open", tr("Choose…")) {
@@ -265,12 +265,12 @@ func (a *App) apiPrefs(c *ui.Context, p *palette, s *profile.Settings, d *prefs)
 }
 
 func (a *App) about(c *ui.Context, p *palette) {
-	part(c, p, "06", tr("About"), "", func() {
+	part(c, p, "06", tr("About"), func() {
 		version := mygo.App.Version()
 		if version == "" {
 			version = "dev"
 		}
-		row(c, p, "tsudoku "+version, tr("Free software, under the GNU GPL, version 3."), nil)
+		row(c, p, "tsudoku "+version, "", nil)
 		row(c, p, tr("Data"), filepath.Dir(a.path), func() {
 			if ui.Button(c, tr("Show")).Clicked() {
 				mygo.Shell.ShowItemInFolder(a.path)
@@ -289,26 +289,23 @@ func (a *App) chooseFolder(d *prefs) {
 	}()
 }
 
-// part is a section of the settings: its number, name and gist to the
-// left, its rows to the right.
-func part(c *ui.Context, p *palette, n, title, gist string, rows func()) {
+// part is a section of the settings: its number and name to the left, its
+// rows to the right.
+func part(c *ui.Context, p *palette, n, title string, rows func()) {
 	ui.Row(c.Key(n)).Padding(28, 0, 8).Gap(32).AlignItems(ui.Start).Children(func() {
 		ui.Column(c).Width(188).Gap(8).Padding(16, 0, 0).Children(func() {
 			ui.Text(c, n).Font(mono).FontSize(10).TextColor(p.accent)
 			ui.Text(c, title).Font(serif).FontSize(24).LineHeight(1.05)
-			if gist != "" {
-				ui.Text(c, gist).FontSize(12).LineHeight(1.45).TextColor(p.muted)
-			}
 		})
 		ui.Column(c).Grow(1).Basis(0).Children(rows)
 	})
 }
 
-// row is a setting: its name and hint, and its control at the end.
-func row(c *ui.Context, p *palette, title, hint string, control func()) {
+// row is a setting: its name, and its value or control at the end.
+func row(c *ui.Context, p *palette, title, value string, control func()) {
 	ui.Row(c.Key(title)).Padding(16, 0).Gap(24).AlignItems(ui.Center).
 		BorderWidth(0, 0, 1, 0).BorderColor(p.faint).Children(func() {
-		ui.Column(c).Grow(1).Shrink(1).Children(func() { name(c, title, hint) })
+		ui.Column(c).Grow(1).Shrink(1).Children(func() { name(c, title, value) })
 		if control != nil {
 			control()
 		}

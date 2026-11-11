@@ -205,9 +205,6 @@ func (a *App) drawTraffic(pt *ui.Painter, r ui.Rect, p *palette, top float32, re
 	s := a.ses
 	pt.Line(r.X, r.Y+r.H-0.5, r.X+r.W, r.Y+r.H-0.5, 1, p.rule)
 	if s.rate.n == 0 {
-		sp := ui.Span{Text: tr("Connect, and the traffic draws here."), Font: serif, Italic: !zh, Size: 15, Color: p.muted}
-		w, h := pt.MeasureText(0, sp)
-		pt.RichText(r.X+(r.W-w)/2, r.Y+(r.H-h)/2, 0, sp)
 		return
 	}
 	for i := 1; i <= 3; i++ {
