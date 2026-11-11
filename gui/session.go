@@ -307,7 +307,7 @@ func (s *session) spareCame(n *core, h *ctl.Handover, conn *ctl.Conn, err error)
 	}
 }
 
-// useSpare runs st on the spare, if there is one, asking for no root.
+// useSpare runs st on the spare, if there is one, as root.
 func (s *session) useSpare(st *ctl.Start) bool {
 	c := s.spare
 	if c == nil {
