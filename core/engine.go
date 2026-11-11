@@ -70,7 +70,8 @@ func Run(control, tokenFile string) error {
 	if err != nil {
 		return err
 	}
-	defer c.Close()
+	// c closes as the process ends, after its last words: closed before,
+	// the client could look for them before they are written.
 	quiet(filepath.Dir(tokenFile))
 	sig := make(chan os.Signal, 1) // ending as if the client went
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
