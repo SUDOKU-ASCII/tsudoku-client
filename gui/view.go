@@ -53,6 +53,7 @@ type view struct {
 	showSecret      bool
 	lanIP           string
 	tests           map[string]*ctl.Delay // by node ID; nil while testing
+	puzzle          puzzle
 }
 
 const railWidth = 212

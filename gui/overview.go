@@ -1,7 +1,7 @@
 package gui
 
 import (
-	"math"
+	"fmt"
 	"strconv"
 	"time"
 
@@ -11,8 +11,8 @@ import (
 )
 
 // The overview reads as a page: the state in a headline, the switch beside
-// it, the traffic of the last two minutes, and the last 81 seconds set in
-// a sudoku's grid, a digit a second.
+// it, the traffic of the last two minutes, and a sudoku solved a cell a
+// second.
 
 const probeURL = "https://www.gstatic.com/generate_204"
 
@@ -255,62 +255,54 @@ func step(v float32) float32 {
 	return 1024 * unit
 }
 
-// grid sets the last 81 seconds in a sudoku's grid, each cell a second's
-// download as a digit, one to nine on a log scale; the cell of the newest
-// in the accent, sweeping across as the seconds pass. The board and its
-// key take the height left to them, the cells up to 24 points.
+// grid is a sudoku solved a cell a second while connected: the clues
+// set in ink, the digits found muted, the newest in the accent, a slip in
+// red till it is put right. The board and its key take the height left
+// to them, the cells up to 24 points.
 func (a *App) grid(c *ui.Context, p *palette) {
-	s := a.ses
+	z := &a.v.puzzle
+	if z.n == 0 {
+		z.next()
+	}
 	ui.Column(c).Width(9 * 24).Gap(14).Children(func() {
-		label(c, tr("Last 81 seconds")).TextColor(p.muted)
+		label(c, tr("Puzzle")).TextColor(p.muted)
 		ui.Box(c).Grow(1).Shrink(1).MinHeight(9 * 12).Draw(func(pt *ui.Painter, r ui.Rect) {
-			key := ui.Span{Text: tr("A digit a second, 1 ≈ 1 KB/s, 9 ≈ 10 MB/s"), Font: serif, Italic: !zh, Size: 13, Color: p.muted}
+			key := ui.Span{Text: fmt.Sprintf(tr("No. %d · %d/81"), z.n, z.filled()), Font: serif, Italic: !zh, Size: 13, Color: p.muted}
 			_, kh := pt.MeasureText(0, key)
 			cell := float32(int(min(r.W, r.H-14-kh) / 9))
 			r = ui.Rect{X: r.X, Y: r.Y, W: 9 * cell, H: 9 * cell}
 			pt.RichText(r.X, r.Y+r.H+14, 0, key)
-			newest := -1
-			if s.rate.total > 0 {
-				newest = int((s.rate.total - 1) % 81)
-			}
-			for i := range min(s.rate.n, 81) {
-				k := (newest - i + 81) % 81
-				x, y := r.X+float32(k%9)*cell, r.Y+float32(k/9)*cell
-				d := digit(s.rate.last(i).down)
-				ink := p.muted.Mix(p.ink, float32(d-1)/8)
-				if i == 0 && s.phase == running {
-					pt.Fill(ui.Rect{X: x, Y: y, W: cell, H: cell}, p.accent, 0)
-					ink = ui.Hex("#121211")
-				}
+			for i, d := range z.cells {
 				if d == 0 {
-					pt.Fill(ui.Rect{X: x + cell/2 - 1, Y: y + cell/2 - 1, W: 2, H: 2}, p.rule, 1)
 					continue
 				}
-				sp := ui.Span{Text: string(rune('0' + d)), Font: serif, Size: cell * 17 / 24, Color: ink}
+				x, y := r.X+float32(i%9)*cell, r.Y+float32(i/9)*cell
+				sp := ui.Span{Text: string(rune('0' + d)), Font: serif, Size: cell * 17 / 24, Color: p.muted}
+				switch {
+				case i == z.wrong:
+					pt.Fill(ui.Rect{X: x, Y: y, W: cell, H: cell}, p.danger.Alpha(0.12), 0)
+					sp.Color = p.danger
+				case i == z.last:
+					pt.Fill(ui.Rect{X: x, Y: y, W: cell, H: cell}, p.accent, 0)
+					sp.Color = ui.Hex("#121211")
+				case z.clue[i]:
+					sp.Weight, sp.Color = 600, p.ink
+				}
 				w, h := pt.MeasureText(0, sp)
 				pt.RichText(x+(cell-w)/2, y+(cell-h)/2, 0, sp)
 			}
 			for i := 1; i < 9; i++ {
-				col, lw := p.faint, float32(1)
+				col := p.faint
 				if i%3 == 0 {
 					col = p.rule.Mix(p.ink, 0.25)
 				}
 				o := float32(i) * cell
-				pt.Line(r.X+o, r.Y, r.X+o, r.Y+r.H, lw, col)
-				pt.Line(r.X, r.Y+o, r.X+r.W, r.Y+o, lw, col)
+				pt.Line(r.X+o, r.Y, r.X+o, r.Y+r.H, 1, col)
+				pt.Line(r.X, r.Y+o, r.X+r.W, r.Y+o, 1, col)
 			}
 			pt.Stroke(r, p.ink, 0, 1)
 		})
 	})
-}
-
-// digit is a second's bytes as a digit: 0 for under a hundred, then one
-// to nine, two to every tenfold, from a kilobyte.
-func digit(b float32) int {
-	if b < 100 {
-		return 0
-	}
-	return int(max(1, min(9, math.Round(1+2*math.Log10(float64(b)/1000)))))
 }
 
 // stats are the session's figures, in a row of columns.

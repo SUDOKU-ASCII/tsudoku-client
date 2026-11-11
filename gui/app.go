@@ -341,6 +341,9 @@ func (a *App) stopped() {
 
 // tick is a second of traffic.
 func (a *App) tick() {
+	if a.v.page == pageOverview && a.win.IsVisible() {
+		a.v.puzzle.step()
+	}
 	if a.v.page == pageConns && a.win.IsVisible() {
 		a.ses.send(ctl.Command{Conns: true})
 	}

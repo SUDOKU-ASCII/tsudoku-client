@@ -57,6 +57,9 @@ func fakeApp(ph phase) *App {
 		s.rate.push(sample{float32(max(up, 0)), float32(max(down, 0))})
 	}
 	s.at = now.Add(-2 * time.Second)
+	for range 26 {
+		a.v.puzzle.step()
+	}
 	hosts := []string{"www.google.com", "api.github.com", "i.ytimg.com", "", "baidu.com", "update.googleapis.com", "cdn.discordapp.com", "", "registry.npmjs.org", "time.apple.com"}
 	for i, h := range hosts {
 		cn := ctl.Connection{ID: string(rune('a' + i)), Network: "tcp", Inbound: "TUN", Host: h, Port: 443, Route: "proxy",
