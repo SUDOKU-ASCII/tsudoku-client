@@ -7,6 +7,7 @@ package launch
 import (
 	"bytes"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -57,6 +58,20 @@ func Core() string {
 		}
 	}
 	return filepath.Join(dir, name)
+}
+
+// LastWords takes what the last core wrote once it ran, as it ended: a
+// crash's panic and stack, or the error it ended with; "" if nothing.
+func (la *Launcher) LastWords() string {
+	name := filepath.Join(la.dir, ctl.LastWords)
+	f, err := os.Open(name)
+	if err != nil {
+		return ""
+	}
+	b, _ := io.ReadAll(io.LimitReader(f, 32<<10))
+	f.Close()
+	os.Remove(name) // not to be taken for the next core's
+	return strings.TrimSpace(string(b))
 }
 
 // ErrPassword is a password sudo did not take.

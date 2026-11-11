@@ -24,6 +24,7 @@ var zhs = map[string]string{
 	"Uptime":                                            "时长",
 	"Today":                                             "今天",
 	"Add a node…":                                       "添加节点…",
+	"the core ended":                                    "核心意外退出",
 
 	// The pages.
 	"Overview":    "概览",

@@ -168,6 +168,11 @@ func Listen() (*Listener, error) {
 func (l *Listener) Addr() string { return l.ln.Addr().String() }
 func (l *Listener) Close() error { return l.ln.Close() }
 
+// LastWords is the file, beside the token's, that a core's standard error
+// goes to once it reached the client: a crash's panic and stack, or the
+// error it ended with. The client reads it when a core ends unasked.
+const LastWords = "core.log"
+
 // Token returns a new one-time token.
 func Token() string {
 	b := make([]byte, 24)

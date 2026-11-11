@@ -54,6 +54,8 @@ type engine struct {
 	tunIf   tun.Tun
 	stack   tun.Stack
 	tunName string
+
+	logStop context.CancelFunc // the forwarding of tsudoku's log
 }
 
 // Run runs the core for the client at control, which proves itself with
@@ -69,7 +71,7 @@ func Run(control, tokenFile string) error {
 		return err
 	}
 	defer c.Close()
-	quiet()
+	quiet(filepath.Dir(tokenFile))
 	sig := make(chan os.Signal, 1) // ending as if the client went
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
 	go func() { <-sig; c.Close() }()
@@ -92,7 +94,6 @@ func Run(control, tokenFile string) error {
 		ready.API = e.apiLn.Addr().String()
 	}
 	c.Send(ctl.Event{Ready: ready})
-	go e.forwardLogs()
 	go e.report(c)
 	next := e.serve(c)
 	e.stop()
@@ -391,8 +392,10 @@ func (e *engine) delay(u string) *ctl.Delay {
 	return &ctl.Delay{MS: int(max(time.Since(start).Milliseconds(), 1))}
 }
 
-// setLevel sets the level tsudoku logs at, and we send at. tsudoku's log
-// is internal to it, so it is reached through its API.
+// setLevel sets the level we send at, and that tsudoku's log is
+// forwarded at. tsudoku writes only its errors to standard error, which
+// is the core's last words. Its log is internal to it, so it is reached
+// through its API.
 func (e *engine) setLevel(level string) {
 	l := int32(-1)
 	for i, n := range levelNames {
@@ -408,14 +411,21 @@ func (e *engine) setLevel(level string) {
 		return
 	}
 	logWant.Store(l)
-	r := httptest.NewRequest(http.MethodPatch, "/configs", strings.NewReader(`{"log-level":"`+levelNames[l]+`"}`))
-	e.h.ServeHTTP(httptest.NewRecorder(), r)
+	if e.logStop == nil {
+		r := httptest.NewRequest(http.MethodPatch, "/configs", strings.NewReader(`{"log-level":"error"}`))
+		e.h.ServeHTTP(httptest.NewRecorder(), r)
+	} else {
+		e.logStop()
+	}
+	ctx, stop := context.WithCancel(e.ctx)
+	e.logStop = stop
+	go e.forwardLogs(ctx, levelNames[l])
 }
 
-// forwardLogs sends tsudoku's log lines as its API streams them, until
-// the engine stops.
-func (e *engine) forwardLogs() {
-	r := httptest.NewRequest(http.MethodGet, "/logs?level=debug&format=structured", nil).WithContext(e.ctx)
+// forwardLogs sends tsudoku's log lines of level and above as its API
+// streams them, until ctx is done.
+func (e *engine) forwardLogs(ctx context.Context, level string) {
+	r := httptest.NewRequest(http.MethodGet, "/logs?level="+level+"&format=structured", nil).WithContext(ctx)
 	e.h.ServeHTTP(&lineWriter{header: http.Header{}, line: func(b []byte) {
 		var l struct{ Level, Message string }
 		if json.Unmarshal(b, &l) != nil {

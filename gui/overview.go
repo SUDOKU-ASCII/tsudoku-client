@@ -81,7 +81,7 @@ func (a *App) subline(c *ui.Context, p *palette) {
 		ui.Text(c, n.Config.Server).Font(mono).FontSize(12).TextColor(p.muted).SingleLine()
 		if s.err != "" {
 			dot(c, p)
-			ui.Text(c, s.err).FontSize(13).TextColor(p.danger).SingleLine().Shrink(1)
+			ui.Text(c, tr(s.err)).FontSize(13).TextColor(p.danger).SingleLine().Shrink(1)
 			return
 		}
 		if s.phase != running {

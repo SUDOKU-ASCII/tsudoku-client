@@ -3,6 +3,7 @@ package gui
 import (
 	"errors"
 	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -190,10 +191,42 @@ func (s *session) ended(c *core, why string) {
 	}
 	if why != "" {
 		s.err = why
-	} else if s.err == "" && s.phase == running {
-		s.err = "the core ended"
+	} else if s.err == "" {
+		s.err = s.lastWords()
 	}
 	s.reset()
+}
+
+// lastWords is why a core ended unasked, as it said: the first line, the
+// panic, for the overview, and the rest, the stack, for the logs.
+func (s *session) lastWords() string {
+	said := s.la.LastWords()
+	if said == "" {
+		return "the core ended"
+	}
+	lines := strings.Split(said, "\n")
+	why := ""
+	now := time.Now()
+	for _, l := range lines[:min(len(lines), 64)] {
+		if l = strings.TrimRight(l, "\r"); l == "" {
+			continue
+		}
+		s.logs.push(ctl.Log{Time: now, Level: "error", Message: l})
+		if why == "" && !logged(l) {
+			why = l // a panic's, a signal's, or the error the core ended with
+		}
+	}
+	if why == "" {
+		why = strings.TrimSpace(lines[len(lines)-1])
+	}
+	return why
+}
+
+// logged reports whether l is a line of tsudoku's log, which begins with
+// the date: an error before the core's end, but not why it ended.
+func logged(l string) bool {
+	_, err := time.Parse(time.DateTime, l[:min(len(l), len(time.DateTime))])
+	return err == nil
 }
 
 // succeeded is the successor of c, or why it did not come.
