@@ -7,7 +7,6 @@ import (
 	"strconv"
 	"sync"
 
-	"github.com/SUDOKU-ASCII/tsudoku/doh"
 	"github.com/SUDOKU-ASCII/tsudoku/proxy"
 	"github.com/SUDOKU-ASCII/tsudoku/session"
 
@@ -18,7 +17,7 @@ import (
 // physical network, which the TUN would otherwise carry through the node
 // in use; its name is still resolved over DoH.
 func (e *engine) test(t *ctl.Test) *ctl.Delay {
-	dns := doh.New(t.Config.DNS)
+	dns := resolver(t.Config.DNS)
 	dial := dns.Dial
 	if e.phys != nil {
 		dial = func(ctx context.Context, network, address string) (net.Conn, error) {
@@ -45,7 +44,7 @@ func tests(c *ctl.Conn, l []ctl.Test) {
 	for i := range l {
 		slots <- struct{}{}
 		wg.Go(func() {
-			dns := doh.New(l[i].Config.DNS)
+			dns := resolver(l[i].Config.DNS)
 			c.Send(ctl.Event{Delay: testNode(context.Background(), &l[i], dns.Dial)})
 			<-slots
 		})

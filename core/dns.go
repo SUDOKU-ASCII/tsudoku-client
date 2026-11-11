@@ -16,8 +16,6 @@ import (
 	"time"
 
 	"golang.org/x/net/dns/dnsmessage"
-
-	"github.com/SUDOKU-ASCII/tsudoku/doh"
 )
 
 // dnsServer answers the queries the TUN catches. A name gets a fake
@@ -46,7 +44,7 @@ const (
 
 func newDNSServer(fake *fakeIPs, phys *physical, servers []string, lan []netip.Addr) *dnsServer {
 	if len(servers) == 0 {
-		servers = doh.Servers
+		servers = domestic
 	}
 	d := &dnsServer{fake: fake, phys: phys, doh: servers, hosts: make(map[string]bool),
 		slots: make(chan struct{}, maxForwards)}

@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/netip"
 	"runtime"
+	"slices"
 	"strconv"
 	"sync/atomic"
 	"time"
@@ -236,6 +237,17 @@ func (e *engine) dial(ctx context.Context, network string, f *flow) (net.Conn, e
 
 func (e *engine) NewPacketConnectionEx(ctx context.Context, conn N.PacketConn, src, dst M.Socksaddr, onClose N.CloseHandlerFunc) {
 	f, err := e.flowOf(ctx, "udp", src, dst)
+	var held [][]byte // read to sniff, and sent first
+	if err == nil && f.Host == "" && f.Rule == "" && f.Port == 443 && e.rt.Mode() == "pac" {
+		// QUIC by an address no rule matched: as by TCP, the name in its
+		// ClientHello routes it, if a rule matches that.
+		var host string
+		if held, host = sniffQUIC(conn); host != "" {
+			if a, rule := e.rt.Route(host, netip.Addr{}); rule != "" {
+				f.Host, f.Action, f.Rule = host, a, rule
+			}
+		}
+	}
 	var d proxy.Datagrams
 	var head []byte // the target as the server takes it, before each datagram
 	if err == nil {
@@ -261,6 +273,10 @@ func (e *engine) NewPacketConnectionEx(ctx context.Context, conn N.PacketConn, s
 	}
 	logf(lDebug, "tun › udp %s → %s · %s", src, f.target(), f.Action)
 	e.flows.add(f, func() { conn.Close(); d.Close() })
+	for _, p := range held {
+		f.up.Add(int64(len(p)))
+		d.WriteDatagram(append(slices.Clip(head), p...))
+	}
 	go func() { // down, until either side closes
 		defer conn.Close()
 		for {

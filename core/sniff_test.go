@@ -1,14 +1,17 @@
 package core
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"io"
 	"net"
 	"net/netip"
 	"testing"
+	"time"
 
 	"github.com/SUDOKU-ASCII/tsudoku/route"
+	"github.com/sagernet/quic-go"
 )
 
 func TestSniff(t *testing.T) {
@@ -56,5 +59,40 @@ func TestByAddress(t *testing.T) {
 	rt.SetMode("global")
 	if ip, rule := e.byAddress(context.Background(), "localhost.localdomain"); ip != (netip.Addr{}) || rule != "" {
 		t.Errorf("global mode by address: %v %q", ip, rule)
+	}
+}
+
+func TestSniffQUIC(t *testing.T) {
+	for _, v := range []quic.Version{quic.Version1, quic.Version2} {
+		ln, err := net.ListenPacket("udp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		go quic.DialAddr(ctx, ln.LocalAddr().String(), &tls.Config{ServerName: "www.bilibili.com", NextProtos: []string{"h3"}},
+			&quic.Config{Versions: []quic.Version{v}})
+		var h quicHello
+		name, ok := "", false
+		buf := make([]byte, 2048)
+		for i := 0; i < 4 && !ok; i++ {
+			ln.SetReadDeadline(time.Now().Add(time.Second))
+			n, _, err := ln.ReadFrom(buf)
+			if err != nil {
+				t.Fatal(v, err)
+			}
+			if !h.add(bytes.Clone(buf[:n])) {
+				t.Fatal(v, "not an Initial")
+			}
+			name, ok = h.serverName()
+		}
+		if name != "www.bilibili.com" {
+			t.Errorf("%v: sniffed %q", v, name)
+		}
+		cancel()
+		ln.Close()
+	}
+	var h quicHello
+	if h.add([]byte("\x17\x03\x03 not QUIC at all")) {
+		t.Error("TLS taken for QUIC")
 	}
 }

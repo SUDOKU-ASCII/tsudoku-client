@@ -139,7 +139,7 @@ func start(st *ctl.Start) (e *engine, err error) {
 	if e.rt, err = route.New(cfg.Mode, cfg.Rules); err != nil {
 		return nil, err
 	}
-	e.dns = doh.New(cfg.DNS)
+	e.dns = resolver(cfg.DNS)
 
 	// With a TUN, the server is reached by its address, found now: through
 	// the TUN, finding it would wait on itself.
@@ -250,6 +250,19 @@ func start(st *ctl.Start) (e *engine, err error) {
 	}
 	logf(lInfo, "core › server %s · %s mode · tun %v", cfg.Server, e.rt.Mode(), st.TUN)
 	return e, nil
+}
+
+// domestic are the DoH servers that resolve what is dialed direct, unless
+// the config names others: a server abroad would answer with a CDN's
+// address abroad, and keeping to the one that answered last, tsudoku's
+// resolver would keep to it.
+var domestic = []string{"https://223.5.5.5/dns-query", "https://1.12.12.12/dns-query"}
+
+func resolver(servers []string) *doh.Resolver {
+	if len(servers) == 0 {
+		servers = domestic
+	}
+	return doh.New(servers)
 }
 
 // byAddress is the address of host, found over DoH, and the rule that
