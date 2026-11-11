@@ -20,6 +20,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -41,6 +42,7 @@ type engine struct {
 	st     *ctl.Start
 	cfg    *profile.Config
 	cl     *proxy.Client
+	open   func(address string) (net.Conn, error) // through the server, always
 	rt     *route.Router
 	dns    *doh.Resolver
 	h      http.Handler // tsudoku's API
@@ -55,6 +57,11 @@ type engine struct {
 	tunIf   tun.Tun
 	stack   tun.Stack
 	tunName string
+
+	direct struct { // names sent direct by their address, which tsudoku's tracker shows as proxied
+		sync.Map
+		n atomic.Int32
+	}
 
 	logMu   sync.Mutex         // the client and the API set the level
 	logStop context.CancelFunc // the forwarding of tsudoku's log
@@ -174,6 +181,31 @@ func start(st *ctl.Start) (e *engine, err error) {
 	case cfg.UDP == "force":
 		cl.OpenTCP, cl.OpenUDP = cl.DialTCP, cl.DialUDP
 	}
+	// tsudoku routes a name by the rules of names alone; what they miss
+	// is routed by its address here, as the TUN's flows are.
+	e.open = cl.OpenTCP
+	cl.OpenTCP = func(address string) (net.Conn, error) {
+		host, port, err := net.SplitHostPort(address)
+		if err != nil {
+			return e.open(address)
+		}
+		ip, rule := e.byAddress(e.ctx, host)
+		if rule == "" {
+			return e.open(address)
+		}
+		e.direct.Store(host, rule)
+		if e.direct.n.Add(1) > 4096 {
+			e.direct.Clear()
+			e.direct.n.Store(0)
+		}
+		ctx, cancel := context.WithTimeout(e.ctx, testTimeout)
+		defer cancel()
+		d := &net.Dialer{KeepAlive: doh.KeepAlive}
+		if e.phys != nil {
+			d = &e.phys.dialer
+		}
+		return d.DialContext(ctx, "tcp", net.JoinHostPort(ip.String(), port))
+	}
 
 	if st.TUN {
 		if e.phys, err = newPhysical(); err != nil {
@@ -218,6 +250,29 @@ func start(st *ctl.Start) (e *engine, err error) {
 	}
 	logf(lInfo, "core › server %s · %s mode · tun %v", cfg.Server, e.rt.Mode(), st.TUN)
 	return e, nil
+}
+
+// byAddress is the address of host, found over DoH, and the rule that
+// routes it direct, if pac mode would send host through the server for
+// want of a rule of names: a site in China off the lists of names is
+// still on the list of its networks. "" if not.
+func (e *engine) byAddress(ctx context.Context, host string) (netip.Addr, string) {
+	if _, err := netip.ParseAddr(host); err == nil || e.rt.Mode() != "pac" {
+		return netip.Addr{}, ""
+	}
+	if a, rule := e.rt.Route(host, netip.Addr{}); a != route.Proxy || rule != "" {
+		return netip.Addr{}, ""
+	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	ips, err := e.dns.Lookup(ctx, host)
+	if err != nil || len(ips) == 0 || fakeNet.Contains(ips[0]) {
+		return netip.Addr{}, ""
+	}
+	if a, rule := e.rt.Route("", ips[0]); a == route.Direct {
+		return ips[0], rule
+	}
+	return netip.Addr{}, ""
 }
 
 // prepare checks cfg and fills in what it leaves to be worked out,
@@ -353,8 +408,12 @@ func (e *engine) report(c *ctl.Conn) {
 func (e *engine) conns() []ctl.Connection {
 	l := []ctl.Connection{}
 	for _, t := range e.cl.Track.Conns() {
+		r, rule := t.Action.String(), t.Rule
+		if v, ok := e.direct.Load(t.Host); ok && t.Action == route.Proxy && rule == "" {
+			r, rule = "direct", v.(string)
+		}
 		l = append(l, ctl.Connection{ID: t.ID, Network: t.Network, Inbound: t.Type, Source: addrString(t.Source),
-			Host: t.Host, IP: ipString(t.IP), Port: t.Port, Route: t.Action.String(), Rule: t.Rule,
+			Host: t.Host, IP: ipString(t.IP), Port: t.Port, Route: r, Rule: rule,
 			Start: t.Start, Up: t.Up(), Down: t.Down()})
 	}
 	if e.flows != nil {
@@ -390,15 +449,15 @@ func (e *engine) lists() []ctl.List {
 }
 
 // delay times a HEAD of u through the server, a new connection each time.
-func (e *engine) delay(u string) *ctl.Delay { return head(e.ctx, e.cl, u) }
+func (e *engine) delay(u string) *ctl.Delay { return head(e.ctx, e.open, u) }
 
 const testTimeout = 10 * time.Second
 
-// head times a HEAD of u through cl.
-func head(ctx context.Context, cl *proxy.Client, u string) *ctl.Delay {
+// head times a HEAD of u over open.
+func head(ctx context.Context, open func(string) (net.Conn, error), u string) *ctl.Delay {
 	ctx, cancel := context.WithTimeout(ctx, testTimeout)
 	defer cancel()
-	tr := &http.Transport{DialContext: cl.DialProxy, DisableKeepAlives: true, ForceAttemptHTTP2: true}
+	tr := &http.Transport{DialContext: func(_ context.Context, _, a string) (net.Conn, error) { return open(a) }, DisableKeepAlives: true, ForceAttemptHTTP2: true}
 	defer tr.CloseIdleConnections()
 	start := time.Now()
 	req, err := http.NewRequestWithContext(ctx, http.MethodHead, u, nil)

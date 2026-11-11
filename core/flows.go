@@ -24,8 +24,8 @@ type flow struct {
 	ID      string
 	Network string // tcp or udp
 	Source  netip.AddrPort
-	Host    string     // the target's name, if it was looked up through us
-	IP      netip.Addr // the target's address, if not
+	Host    string     // the target's name: looked up through us, or sniffed
+	IP      netip.Addr // the target's address, if the application chose it or it routed it
 	Port    uint16
 	Action  route.Action
 	Rule    string

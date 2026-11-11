@@ -138,7 +138,7 @@ func ended(onClose N.CloseHandlerFunc, err error) {
 }
 
 // flowOf describes the flow to dst, routed.
-func (e *engine) flowOf(network string, src, dst M.Socksaddr) (*flow, error) {
+func (e *engine) flowOf(ctx context.Context, network string, src, dst M.Socksaddr) (*flow, error) {
 	f := &flow{Network: network, Source: src.AddrPort(), Port: dst.Port}
 	ip := dst.Addr.Unmap()
 	if name, fake := e.fake.name(ip); fake {
@@ -150,6 +150,11 @@ func (e *engine) flowOf(network string, src, dst M.Socksaddr) (*flow, error) {
 		f.IP = ip
 	}
 	f.Action, f.Rule = e.rt.Route(f.Host, f.IP)
+	if f.Host != "" && f.Rule == "" {
+		if ip, rule := e.byAddress(ctx, f.Host); rule != "" {
+			f.Action, f.Rule, f.IP = route.Direct, rule, ip
+		}
+	}
 	return f, nil
 }
 
@@ -172,7 +177,18 @@ func (e *engine) NewConnectionEx(ctx context.Context, conn net.Conn, src, dst M.
 		ended(onClose, nil)
 		return
 	}
-	f, err := e.flowOf("tcp", src, dst)
+	f, err := e.flowOf(ctx, "tcp", src, dst)
+	if err == nil && f.Host == "" && f.Rule == "" && sniffed[f.Port] && e.rt.Mode() == "pac" {
+		// By an address no rule matched, which the application found by
+		// its own DNS or by heart: the host it names in TLS or HTTP
+		// routes it, if a rule matches that.
+		var host string
+		if conn, host = sniff(conn); host != "" {
+			if a, rule := e.rt.Route(host, netip.Addr{}); rule != "" {
+				f.Host, f.Action, f.Rule = host, a, rule
+			}
+		}
+	}
 	var up net.Conn
 	if err == nil {
 		up, err = e.dial(ctx, "tcp", f)
@@ -197,10 +213,10 @@ func (e *engine) dial(ctx context.Context, network string, f *flow) (net.Conn, e
 	case route.Reject:
 		return nil, errReject
 	case route.Proxy:
-		return e.cl.OpenTCP(f.target())
+		return e.open(f.target())
 	}
-	ip := f.IP
-	if f.Host != "" {
+	ip := f.IP // the address the application chose, if it did
+	if !ip.IsValid() {
 		ips, err := e.dns.Lookup(ctx, f.Host)
 		if err != nil {
 			return nil, err
@@ -219,7 +235,7 @@ func (e *engine) dial(ctx context.Context, network string, f *flow) (net.Conn, e
 }
 
 func (e *engine) NewPacketConnectionEx(ctx context.Context, conn N.PacketConn, src, dst M.Socksaddr, onClose N.CloseHandlerFunc) {
-	f, err := e.flowOf("udp", src, dst)
+	f, err := e.flowOf(ctx, "udp", src, dst)
 	var d proxy.Datagrams
 	var head []byte // the target as the server takes it, before each datagram
 	if err == nil {

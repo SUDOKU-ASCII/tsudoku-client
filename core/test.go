@@ -105,7 +105,7 @@ func testNode(ctx context.Context, t *ctl.Test, dial func(context.Context, strin
 		})
 		cl.Dial = func() (net.Conn, error) { return keep(hd()) }
 	}
-	r := head(ctx, cl, t.URL)
+	r := head(ctx, cl.OpenTCP, t.URL)
 	r.ID = t.ID
 	return r
 }
