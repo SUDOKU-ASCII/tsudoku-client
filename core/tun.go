@@ -40,10 +40,16 @@ func (e *engine) startTUN(server netip.Addr, lan []netip.Addr) error {
 		// The utun's pending packets are bounded by its socket's buffer.
 		EXP_MultiPendingPackets: runtime.GOOS == "darwin",
 	}
-	if server.Is4() {
-		opts.Inet4RouteExcludeAddress = []netip.Prefix{netip.PrefixFrom(server, 32)}
-	} else {
-		opts.Inet6RouteExcludeAddress = []netip.Prefix{netip.PrefixFrom(server, 128)}
+	// The server, and the DoH servers given by address, are reached past
+	// the TUN: tsudoku's resolver dials as the system routes, and through
+	// the TUN, before the lists of China's networks load, would ask through
+	// the server and be answered with CDNs abroad, cached for an hour.
+	for _, ip := range append(dohAddrs(e.cfg.DNS), server) {
+		if ip.Is4() {
+			opts.Inet4RouteExcludeAddress = append(opts.Inet4RouteExcludeAddress, netip.PrefixFrom(ip, 32))
+		} else if ip.IsValid() {
+			opts.Inet6RouteExcludeAddress = append(opts.Inet6RouteExcludeAddress, netip.PrefixFrom(ip, 128))
+		}
 	}
 	e.ds = newDNSServer(e.fake, e.phys, e.cfg.DNS, lan)
 	var err error
@@ -159,6 +165,16 @@ func (e *engine) flowOf(ctx context.Context, network string, src, dst M.Socksadd
 	return f, nil
 }
 
+// adopt routes f by the host it was sniffed to name, if a rule matches
+// that. Its address goes: the application's own DNS may have answered from
+// abroad, through the server, with a CDN abroad, and what goes direct is
+// dialed by our answer.
+func (e *engine) adopt(f *flow, host string) {
+	if a, rule := e.rt.Route(host, netip.Addr{}); rule != "" {
+		f.Host, f.Action, f.Rule, f.IP = host, a, rule, netip.Addr{}
+	}
+}
+
 var (
 	errStale  = errors.New("a fake address that names nothing")
 	errReject = errors.New("rejected")
@@ -185,9 +201,7 @@ func (e *engine) NewConnectionEx(ctx context.Context, conn net.Conn, src, dst M.
 		// routes it, if a rule matches that.
 		var host string
 		if conn, host = sniff(conn); host != "" {
-			if a, rule := e.rt.Route(host, netip.Addr{}); rule != "" {
-				f.Host, f.Action, f.Rule = host, a, rule
-			}
+			e.adopt(f, host)
 		}
 	}
 	var up net.Conn
@@ -216,7 +230,7 @@ func (e *engine) dial(ctx context.Context, network string, f *flow) (net.Conn, e
 	case route.Proxy:
 		return e.open(f.target())
 	}
-	ip := f.IP // the address the application chose, if it did
+	ip := f.IP // the address the application chose or byAddress found
 	if !ip.IsValid() {
 		ips, err := e.dns.Lookup(ctx, f.Host)
 		if err != nil {
@@ -226,6 +240,7 @@ func (e *engine) dial(ctx context.Context, network string, f *flow) (net.Conn, e
 			return nil, errors.New("no address for " + f.Host)
 		}
 		ip = ips[0]
+		f.IP = ip // to show: the flow is not yet listed
 	}
 	if fakeNet.Contains(ip) { // DoH failed, and the system asked us
 		return nil, errLoop
@@ -243,9 +258,7 @@ func (e *engine) NewPacketConnectionEx(ctx context.Context, conn N.PacketConn, s
 		// ClientHello routes it, if a rule matches that.
 		var host string
 		if held, host = sniffQUIC(conn); host != "" {
-			if a, rule := e.rt.Route(host, netip.Addr{}); rule != "" {
-				f.Host, f.Action, f.Rule = host, a, rule
-			}
+			e.adopt(f, host)
 		}
 	}
 	var d proxy.Datagrams

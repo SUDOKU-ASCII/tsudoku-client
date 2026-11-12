@@ -258,6 +258,23 @@ func start(st *ctl.Start) (e *engine, err error) {
 // resolver would keep to it.
 var domestic = []string{"https://223.5.5.5/dns-query", "https://1.12.12.12/dns-query"}
 
+// dohAddrs are the addresses of the DoH servers resolver asks, of those
+// given by one.
+func dohAddrs(servers []string) []netip.Addr {
+	if len(servers) == 0 {
+		servers = domestic
+	}
+	var l []netip.Addr
+	for _, s := range servers {
+		if u, err := url.Parse(s); err == nil {
+			if ip, err := netip.ParseAddr(u.Hostname()); err == nil {
+				l = append(l, ip.Unmap())
+			}
+		}
+	}
+	return l
+}
+
 func resolver(servers []string) *doh.Resolver {
 	if len(servers) == 0 {
 		servers = domestic

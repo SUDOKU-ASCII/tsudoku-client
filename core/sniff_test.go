@@ -96,3 +96,12 @@ func TestSniffQUIC(t *testing.T) {
 		t.Error("TLS taken for QUIC")
 	}
 }
+
+func TestDoHAddrs(t *testing.T) {
+	if l := dohAddrs(nil); len(l) != 2 || l[0].String() != "223.5.5.5" {
+		t.Errorf("by default %v", l)
+	}
+	if l := dohAddrs([]string{"https://dns.alidns.com/dns-query", "https://[2400:3200::1]/dns-query"}); len(l) != 1 || !l[0].Is6() {
+		t.Errorf("given %v", l)
+	}
+}
