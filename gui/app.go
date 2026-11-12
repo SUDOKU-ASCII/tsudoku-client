@@ -28,6 +28,7 @@ type App struct {
 	win      *mygo.Window
 	panel    *mygo.Window // the tray's, while it shows
 	tray     *mygo.Tray   // nil where the system has none
+	awake    func()       // ends the activity that keeps App Nap off, while the window is hidden
 	quitting bool
 	again    bool // the settings changed while a core started: restart it once ready
 
@@ -128,6 +129,7 @@ func (a *App) ready() error {
 		a.toast(tr("Could not restore the system's network settings: ") + sysErr.Error())
 	}
 	if login {
+		a.hide()
 		a.connect()
 	}
 	return nil
@@ -185,11 +187,17 @@ func (a *App) saveUsage() {
 }
 
 // The window comes and goes; the tray stays. On macOS the app is in the
-// Dock only while its window shows.
+// Dock only while its window shows, and kept from App Nap while it does
+// not: napping, with its timers coalesced, the tray's panel and menu
+// answered clicks late.
 
 func (a *App) show() {
 	if runtime.GOOS == "darwin" {
 		mygo.App.SetActivationPolicy(mygo.ActivationPolicyRegular)
+	}
+	if a.awake != nil {
+		a.awake()
+		a.awake = nil
 	}
 	a.win.Show()
 	a.win.Focus()
@@ -199,6 +207,9 @@ func (a *App) hide() {
 	a.win.Hide()
 	if runtime.GOOS == "darwin" {
 		mygo.App.SetActivationPolicy(mygo.ActivationPolicyAccessory)
+	}
+	if a.awake == nil {
+		a.awake = mygo.Power.KeepRunning("In the menu bar")
 	}
 }
 
