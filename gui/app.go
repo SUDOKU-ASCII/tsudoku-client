@@ -26,6 +26,7 @@ type App struct {
 	la    *launch.Launcher
 
 	win      *mygo.Window
+	hidden   bool         // the window, or minimized
 	panel    *mygo.Window // the tray's, while it shows
 	tray     *mygo.Tray   // nil where the system has none
 	quitting bool
@@ -101,6 +102,11 @@ func (a *App) ready() error {
 		Hidden:        login,
 		Content:       ui.View(a.view),
 	})
+	a.hidden = login
+	a.win.OnShow(func() { a.hidden = false })
+	a.win.OnRestore(func() { a.hidden = false })
+	a.win.OnHide(func() { a.hidden = true })
+	a.win.OnMinimize(func() { a.hidden = true })
 	a.makeTray()
 	a.win.OnClose(func(e *mygo.CloseEvent) {
 		if !a.quitting && a.tray != nil {

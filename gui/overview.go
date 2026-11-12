@@ -199,7 +199,9 @@ var (
 
 // drawTraffic draws the chart: download as an ink line over a tint, upload
 // in the accent. The newest second slides in from the right edge over the
-// second after it came, so the lines glide rather than step.
+// second after it came, so the lines glide rather than step. Not while
+// the window is hidden: a frame then waits on a drawable that never comes,
+// holding up the main thread, the tray's clicks with it.
 func (a *App) drawTraffic(pt *ui.Painter, r ui.Rect, p *palette, top float32, reduce bool) {
 	s := a.ses
 	pt.Line(r.X, r.Y+r.H-0.5, r.X+r.W, r.Y+r.H-0.5, 1, p.rule)
@@ -213,7 +215,7 @@ func (a *App) drawTraffic(pt *ui.Painter, r ui.Rect, p *palette, top float32, re
 		pt.RichText(r.X, y+4, 0, ui.Span{Text: n + " " + u, Font: mono, Size: 9, Color: p.muted})
 	}
 	frac := float32(1)
-	if s.phase == running && !reduce {
+	if s.phase == running && !reduce && !a.hidden {
 		frac = min(float32(pt.Now().Sub(s.at))/float32(time.Second), 1)
 		if frac < 1 {
 			pt.AnimationFrameRate(60)
