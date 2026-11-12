@@ -37,22 +37,26 @@ func (a *App) makeTray() {
 	})
 }
 
+// The panel is a flyout with the popover's material rather than an
+// NSPopover: one from a tray activates the app, which brings its window
+// over the others the user was in.
 func (a *App) togglePanel() {
 	if a.panel != nil {
 		a.panel.Close()
 		return
 	}
 	a.panel = mygo.NewFlyout(mygo.FlyoutOptions{
-		Tray:       a.tray,
-		Placement:  mygo.PlacementBottom,
-		Gap:        6,
-		Width:      312,
-		Height:     420,
-		FitContent: true,
-		Focusable:  true,
-		Shadow:     true,
-		Popover:    true,
-		Content:    ui.View(a.panelView),
+		Tray:         a.tray,
+		Placement:    mygo.PlacementBottom,
+		Gap:          6,
+		Width:        312,
+		Height:       420,
+		FitContent:   true,
+		Focusable:    true,
+		Shadow:       true,
+		Vibrancy:     mygo.VibrancyPopover,
+		CornerRadius: 10,
+		Content:      ui.View(a.panelView),
 	})
 	a.panel.OnClosed(func() { a.panel = nil })
 }
