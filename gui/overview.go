@@ -1,12 +1,13 @@
 package gui
 
 import (
+	"math"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/SUDOKU-ASCII/tsudoku-desktop/ctl"
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/chart"
 )
 
 // The overview reads as a page: the state in a headline, the switch beside
@@ -174,8 +175,7 @@ func (a *App) traffic(c *ui.Context, p *palette) {
 			peak = max(peak, v.up, v.down)
 		}
 		top := box.AnimateTo("top", 3*step(peak/3), ui.Smooth)
-		reduce := c.Preferences().ReduceMotion
-		box.Draw(func(pt *ui.Painter, r ui.Rect) { a.drawTraffic(pt, r, p, top, reduce) })
+		box.Draw(func(pt *ui.Painter, r ui.Rect) { a.drawTraffic(pt, r, p, top) })
 	})
 }
 
@@ -183,28 +183,123 @@ func speed(c *ui.Context, p *palette, ic string, v float64, col ui.Color) {
 	n, u := rate(v)
 	ui.Row(c).Gap(5).AlignItems(ui.Baseline).Children(func() {
 		ui.Icon(c, icon[ic]).FontSize(12).TextColor(col).Margin(0, 0, -1, 0)
-		figure(c, n, 18).ContentTransition(ui.ContentTransition{Numeric: true})
+		figure(c, n, 18)
 		ui.Text(c, u).Font(mono).FontSize(10).TextColor(p.muted)
 	})
 }
 
-// span is the seconds the chart shows.
+// span is the seconds the chart's scale looks back on.
 const span = 120
 
-// The chart's points and paths, kept from frame to frame.
-var (
-	chartX, chartUp, chartDown [span + 1]float32
-	upPath, downPath, downArea ui.Path
+// The chart is set in Geist Mono, a character to a cell, the newest
+// second in the right column.
+const (
+	glyphSize = 10
+	glyphSet  = ".:_/\\^|"
 )
 
-// drawTraffic draws the chart: download as an ink line over a tint, upload
-// in the accent. The newest second slides in from the right edge over the
-// second after it came, so the lines glide rather than step. Not while
-// the window is hidden: a frame then waits on a drawable that never comes,
-// holding up the main thread, the tray's clicks with it.
-func (a *App) drawTraffic(pt *ui.Painter, r ui.Rect, p *palette, top float32, reduce bool) {
+// glyphs are those of glyphSet, shaped once.
+var glyphs []ui.Glyph
+
+func glyph(ch byte) []ui.Glyph {
+	if glyphs == nil {
+		glyphs = ui.Shape(glyphSet, ui.Font{Family: mono, Size: glyphSize})
+	}
+	i := strings.IndexByte(glyphSet, ch)
+	return glyphs[i : i+1]
+}
+
+// The rows of the edges of the chart's columns, -1 for none.
+var downEdge, upEdge [400]int
+
+// edges sets the rows of the columns' edges, the newest last.
+func (a *App) edges(e []int, rows int, top float32, up bool) {
+	for col := range e {
+		e[col] = -1
+		v := a.ses.rate.last(len(e) - 1 - col)
+		x := v.down
+		if up {
+			x = v.up
+		}
+		if h := x / top * float32(rows); h > 0 {
+			e[col] = min(int(math.Ceil(float64(h)))-1, rows-1)
+		}
+	}
+}
+
+// slope is the character of a column's edge: a rise, a fall, a peak or
+// a floor, by the edges of the columns on either side.
+func slope(e []int, col int) byte {
+	l, r := e[max(col-1, 0)], e[min(col+1, len(e)-1)]
+	switch h := e[col]; {
+	case l < h && r < h:
+		return '^'
+	case l < h:
+		return '/'
+	case r < h:
+		return '\\'
+	}
+	return '_'
+}
+
+// drawTraffic sets the last seconds in characters, on a lattice of dots:
+// download in ink, its edge a line of slopes over a column of colons
+// that fade toward the floor, upload in the accent from the floor up.
+// Under it, the seconds ago every half minute.
+func (a *App) drawTraffic(pt *ui.Painter, r ui.Rect, p *palette, top float32) {
 	s := a.ses
-	pt.Line(r.X, r.Y+r.H-0.5, r.X+r.W, r.Y+r.H-0.5, 1, p.rule)
+	r.H -= 20 // the seconds
+	cw := glyph('.')[0].Advance
+	rows := max(3, 3*int(r.H/12/3+0.5))
+	ch := r.H / float32(rows)
+	cols := min(int(r.W/cw), len(downEdge))
+	x0 := r.X + r.W - float32(cols)*cw
+	m := ui.Font{Family: mono, Size: glyphSize}.Metrics()
+	lift := (ch-m.Ascent-m.Descent)/2 + m.Descent // from a cell's bottom to the baseline
+	put := func(col, row int, c byte, k ui.Color) {
+		g := glyph(c)
+		x := x0 + float32(col)*cw + (cw-g[0].Advance)/2 - g[0].X
+		pt.Glyphs(g, x, r.Y+r.H-float32(row)*ch-lift, k)
+	}
+	down, up := downEdge[:cols], upEdge[:cols]
+	a.edges(down, rows, top, false)
+	a.edges(up, rows, top, true)
+	for col := range cols {
+		e, u := down[col], up[col]
+		h := max(e, u)
+		l, rt := down[max(col-1, 0)], down[min(col+1, cols-1)]
+		for row := range rows {
+			k := p.ink.Alpha(0.75 - 0.5*float32(h-row)/float32(rows))
+			if row <= u {
+				k = p.accent
+			}
+			switch {
+			case row > h:
+				put(col, row, '.', p.faint)
+			case row == h && u > e:
+				put(col, row, slope(up, col), p.accent)
+			case row == h:
+				put(col, row, slope(down, col), p.ink)
+			case row > u && row > l && row > rt:
+				put(col, row, '|', p.ink) // a wall over both neighbours
+			case row > u && row > l:
+				put(col, row, '/', p.ink)
+			case row > u && row > rt:
+				put(col, row, '\\', p.ink)
+			default:
+				put(col, row, ':', k)
+			}
+		}
+	}
+	y := r.Y + r.H + 0.5
+	pt.Line(r.X, y, r.X+r.W, y, 1, p.rule)
+	for ago := 30; ago < cols; ago += 30 {
+		x := x0 + float32(cols-1-ago)*cw + cw/2
+		pt.Line(x, y, x, y+4, 1, p.rule)
+		sp := ui.Span{Text: "−" + strconv.Itoa(ago) + "s", Font: mono, Size: 9, Color: p.muted}
+		w, _ := pt.MeasureText(0, sp)
+		pt.RichText(x-w/2, y+7, 0, sp)
+	}
 	if s.rate.n == 0 {
 		return
 	}
@@ -212,32 +307,11 @@ func (a *App) drawTraffic(pt *ui.Painter, r ui.Rect, p *palette, top float32, re
 		y := r.Y + r.H*float32(i-1)/3
 		pt.Line(r.X, y, r.X+r.W, y, 1, p.faint)
 		n, u := rate(float64(top) * float64(4-i) / 3)
-		pt.RichText(r.X, y+4, 0, ui.Span{Text: n + " " + u, Font: mono, Size: 9, Color: p.muted})
+		sp := ui.Span{Text: n + " " + u, Font: mono, Size: 9, Color: p.muted}
+		w, h := pt.MeasureText(0, sp)
+		pt.Fill(ui.Rect{X: r.X, Y: y + 1, W: w + 8, H: h + 6}, p.paper, 0)
+		pt.RichText(r.X, y+4, 0, sp)
 	}
-	frac := float32(1)
-	if s.phase == running && !reduce && !a.hidden {
-		frac = min(float32(pt.Now().Sub(s.at))/float32(time.Second), 1)
-		if frac < 1 {
-			pt.AnimationFrameRate(60)
-		} else {
-			pt.After(time.Until(s.at.Add(time.Second))) // the next sample
-		}
-	}
-	n := min(s.rate.n, span+1)
-	for j := range n {
-		v := s.rate.last(n - 1 - j)
-		chartX[j] = (float32(span+1-n+j) - frac) / (span - 1)
-		chartUp[j], chartDown[j] = v.up/top, v.down/top
-	}
-	pt.Clip(r, 0, func() {
-		chart.LineInto(&downArea, r, chartX[:n], chartDown[:n], chart.CurveMonotone)
-		chart.LineInto(&downPath, r, chartX[:n], chartDown[:n], chart.CurveMonotone)
-		chart.LineInto(&upPath, r, chartX[:n], chartUp[:n], chart.CurveMonotone)
-		downArea.LineTo(chart.X(r, chartX[n-1]), r.Y+r.H).LineTo(chart.X(r, chartX[0]), r.Y+r.H).Close()
-		pt.FillPath(&downArea, p.ink.Alpha(0.05))
-		pt.StrokePath(&downPath, 1.5, p.ink)
-		pt.StrokePath(&upPath, 1.5, p.accent)
-	})
 }
 
 // step is the least of 1, 2 and 5 times a power of 1024 or of ten in
