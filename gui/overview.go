@@ -1,9 +1,7 @@
 package gui
 
 import (
-	"math"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/SUDOKU-ASCII/tsudoku-desktop/ctl"
@@ -191,126 +189,77 @@ func speed(c *ui.Context, p *palette, ic string, v float64, col ui.Color) {
 // span is the seconds the chart's scale looks back on.
 const span = 120
 
-// The chart is set in Geist Mono, a character to a cell, the newest
-// second in the right column.
-const (
-	glyphSize = 10
-	glyphSet  = ".:_/\\^|"
-)
+// pitch is the distance between the dots of the chart, both ways.
+const pitch = 7
 
-// glyphs are those of glyphSet, shaped once.
-var glyphs []ui.Glyph
+// point is the glyph of the chart, shaped once.
+var point []ui.Glyph
 
-func glyph(ch byte) []ui.Glyph {
-	if glyphs == nil {
-		glyphs = ui.Shape(glyphSet, ui.Font{Family: mono, Size: glyphSize})
+// dots draws a matrix of dots over r, the newest second in the right
+// column: download in ink, upload in the accent over it from the floor,
+// the dots above them faint. A dot is lit when the second fills half
+// of it, the floor's by any upload. The rows are a multiple of three, for
+// the scale's thirds.
+func (a *App) dots(pt *ui.Painter, r ui.Rect, p *palette, top float32) {
+	font := ui.Font{Family: mono, Size: 15, Weight: 700}
+	if point == nil {
+		point = ui.Shape("·", font)
 	}
-	i := strings.IndexByte(glyphSet, ch)
-	return glyphs[i : i+1]
-}
-
-// The rows of the edges of the chart's columns, -1 for none.
-var downEdge, upEdge [400]int
-
-// edges sets the rows of the columns' edges, the newest last.
-func (a *App) edges(e []int, rows int, top float32, up bool) {
-	for col := range e {
-		e[col] = -1
-		v := a.ses.rate.last(len(e) - 1 - col)
-		x := v.down
-		if up {
-			x = v.up
-		}
-		if h := x / top * float32(rows); h > 0 {
-			e[col] = min(int(math.Ceil(float64(h)))-1, rows-1)
-		}
-	}
-}
-
-// slope is the character of a column's edge: a rise, a fall, a peak or
-// a floor, by the edges of the columns on either side.
-func slope(e []int, col int) byte {
-	l, r := e[max(col-1, 0)], e[min(col+1, len(e)-1)]
-	switch h := e[col]; {
-	case l < h && r < h:
-		return '^'
-	case l < h:
-		return '/'
-	case r < h:
-		return '\\'
-	}
-	return '_'
-}
-
-// drawTraffic sets the last seconds in characters, on a lattice of dots:
-// download in ink, its edge a line of slopes over a column of colons
-// that fade toward the floor, upload in the accent from the floor up.
-// Under it, the seconds ago every half minute.
-func (a *App) drawTraffic(pt *ui.Painter, r ui.Rect, p *palette, top float32) {
-	s := a.ses
-	r.H -= 20 // the seconds
-	cw := glyph('.')[0].Advance
-	rows := max(3, 3*int(r.H/12/3+0.5))
-	ch := r.H / float32(rows)
-	cols := min(int(r.W/cw), len(downEdge))
-	x0 := r.X + r.W - float32(cols)*cw
-	m := ui.Font{Family: mono, Size: glyphSize}.Metrics()
-	lift := (ch-m.Ascent-m.Descent)/2 + m.Descent // from a cell's bottom to the baseline
-	put := func(col, row int, c byte, k ui.Color) {
-		g := glyph(c)
-		x := x0 + float32(col)*cw + (cw-g[0].Advance)/2 - g[0].X
-		pt.Glyphs(g, x, r.Y+r.H-float32(row)*ch-lift, k)
-	}
-	down, up := downEdge[:cols], upEdge[:cols]
-	a.edges(down, rows, top, false)
-	a.edges(up, rows, top, true)
+	g := point[0]
+	m := font.Metrics()
+	cols, rows := int(r.W/pitch), int(r.H/pitch)/3*3
+	x0 := r.X + r.W - float32(cols)*pitch + (pitch-g.Advance)/2 - g.X
+	y0 := r.Y + r.H - (pitch-m.Ascent+m.Descent)/2 // the bottom row's baseline
+	n := min(a.ses.rate.n, cols)
 	for col := range cols {
-		e, u := down[col], up[col]
-		h := max(e, u)
-		l, rt := down[max(col-1, 0)], down[min(col+1, cols-1)]
+		var v sample
+		if i := cols - 1 - col; i < n {
+			v = a.ses.rate.last(i)
+		}
+		d := v.down / top * float32(rows)
+		u := v.up / top * float32(rows)
+		h := max(d, u)
+		x := x0 + float32(col)*pitch
 		for row := range rows {
-			k := p.ink.Alpha(0.75 - 0.5*float32(h-row)/float32(rows))
-			if row <= u {
-				k = p.accent
-			}
+			k := p.ink.Alpha(0.06)
 			switch {
-			case row > h:
-				put(col, row, '.', p.faint)
-			case row == h && u > e:
-				put(col, row, slope(up, col), p.accent)
-			case row == h:
-				put(col, row, slope(down, col), p.ink)
-			case row > u && row > l && row > rt:
-				put(col, row, '|', p.ink) // a wall over both neighbours
-			case row > u && row > l:
-				put(col, row, '/', p.ink)
-			case row > u && row > rt:
-				put(col, row, '\\', p.ink)
-			default:
-				put(col, row, ':', k)
+			case float32(row)+0.5 < u, row == 0 && u > 0:
+				k = p.accent
+			case float32(row)+0.5 < h:
+				k = p.ink
 			}
+			pt.Glyphs(point, x, y0-float32(row)*pitch, k)
 		}
 	}
-	y := r.Y + r.H + 0.5
-	pt.Line(r.X, y, r.X+r.W, y, 1, p.rule)
+}
+
+// drawTraffic draws the last seconds as a matrix of dots, the scale's
+// thirds at its left, the seconds ago under it every half minute.
+func (a *App) drawTraffic(pt *ui.Painter, r ui.Rect, p *palette, top float32) {
+	r.H -= 20 // the seconds
+	var scale [3]ui.Span
+	gutter := float32(0)
+	for i := range scale {
+		n, u := rate(float64(top) * float64(i+1) / 3)
+		scale[i] = ui.Span{Text: n + " " + u, Font: mono, Size: 9, Color: p.muted}
+		w, _ := pt.MeasureText(0, scale[i])
+		gutter = max(gutter, w+14)
+	}
+	rows := int(r.H/pitch) / 3 * 3
+	for i, sp := range scale {
+		w, h := pt.MeasureText(0, sp)
+		y := r.Y + r.H - (float32(rows*(i+1)/3)-0.5)*pitch // the third's top row
+		pt.RichText(r.X+gutter-14-w, y-h/2, 0, sp)
+	}
+	r.X, r.W = r.X+gutter, r.W-gutter
+	a.dots(pt, r, p, top)
+	cols := int(r.W / pitch)
+	x0 := r.X + r.W - float32(cols)*pitch
 	for ago := 30; ago < cols; ago += 30 {
-		x := x0 + float32(cols-1-ago)*cw + cw/2
-		pt.Line(x, y, x, y+4, 1, p.rule)
+		x := x0 + (float32(cols-1-ago)+0.5)*pitch
 		sp := ui.Span{Text: "−" + strconv.Itoa(ago) + "s", Font: mono, Size: 9, Color: p.muted}
 		w, _ := pt.MeasureText(0, sp)
-		pt.RichText(x-w/2, y+7, 0, sp)
-	}
-	if s.rate.n == 0 {
-		return
-	}
-	for i := 1; i <= 3; i++ {
-		y := r.Y + r.H*float32(i-1)/3
-		pt.Line(r.X, y, r.X+r.W, y, 1, p.faint)
-		n, u := rate(float64(top) * float64(4-i) / 3)
-		sp := ui.Span{Text: n + " " + u, Font: mono, Size: 9, Color: p.muted}
-		w, h := pt.MeasureText(0, sp)
-		pt.Fill(ui.Rect{X: r.X, Y: y + 1, W: w + 8, H: h + 6}, p.paper, 0)
-		pt.RichText(r.X, y+4, 0, sp)
+		pt.RichText(x-w/2, r.Y+r.H+8, 0, sp)
 	}
 }
 
