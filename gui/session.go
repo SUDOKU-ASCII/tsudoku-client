@@ -348,15 +348,24 @@ func (s *session) stop() {
 	s.reset()
 }
 
+// reset forgets the core, which goes once the system's settings are put
+// back: gone first, its TUN would take the DNS they point at with it.
 func (s *session) reset() {
-	if c := s.cur; c != nil && c.conn != nil {
-		c.conn.Close()
+	var conn *ctl.Conn
+	if c := s.cur; c != nil {
+		conn = c.conn
 	}
+	s.system(func() error {
+		err := s.sys.Restore()
+		if conn != nil {
+			conn.Close()
+		}
+		return err
+	})
 	s.cur, s.phase, s.ready = nil, idle, ctl.Ready{}
 	s.since, s.up, s.down, s.conns, s.delay, s.delaying = time.Time{}, 0, 0, nil, nil, false
 	s.rate = ring{}
 	s.a.untested("the core ended")
-	s.restoreSystem()
 	s.a.stopped()
 }
 
@@ -397,8 +406,6 @@ func (s *session) applySystem() {
 	})
 }
 
-func (s *session) restoreSystem() { s.system(s.sys.Restore) }
-
 // system changes the system's settings with f, in order, off the main
 // thread, telling of what fails.
 func (s *session) system(f func() error) {
@@ -409,18 +416,18 @@ func (s *session) system(f func() error) {
 	}
 }
 
-// close ends the session as we quit: the core, and the system's settings
-// put back before we return.
+// close ends the session as we quit: the system's settings put back,
+// then the cores, before we return.
 func (s *session) close() {
+	s.closed.Store(true)
+	s.sysmu.Lock()
+	s.sys.Restore()
+	s.sysmu.Unlock()
 	for _, c := range []*core{s.cur, s.spare} {
 		if c != nil && c.conn != nil {
 			c.conn.Close()
 		}
 	}
-	s.closed.Store(true)
-	s.sysmu.Lock()
-	s.sys.Restore()
-	s.sysmu.Unlock()
 }
 
 // sample is bytes a second, up and down.

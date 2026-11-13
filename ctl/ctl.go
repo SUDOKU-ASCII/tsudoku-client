@@ -31,6 +31,10 @@ type Start struct {
 	Stack    string         `json:"stack,omitempty"`    // the TUN's: go ("") or system
 	Handover *Handover      `json:"handover,omitempty"` // a predecessor's
 	Tests    []Test         `json:"tests,omitempty"`    // only these to run, then end
+	// System is the file the client keeps what it changed of the system's
+	// settings in, until it put them back: a core whose client went
+	// first, killed, puts them back from it before its TUN goes.
+	System string `json:"system,omitempty"`
 }
 
 // Command is a later instruction. Respawn asks the core to end and start

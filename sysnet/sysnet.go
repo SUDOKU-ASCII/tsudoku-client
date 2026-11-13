@@ -7,8 +7,10 @@ package sysnet
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"os"
+	"runtime"
 	"strconv"
 	"sync"
 )
@@ -109,10 +111,40 @@ func (m *Manager) ClearDNS() error {
 	return errors.Join(err, m.save())
 }
 
+// Undo puts back what the state file at path, another process's, says was
+// changed, its DNS first. The file is left to its owner, who restores
+// again, to the same, as it opens it.
+func Undo(path string) error {
+	f, err := os.OpenFile(path, os.O_RDONLY|oNoFollow, 0)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	var st state
+	if err := json.NewDecoder(io.LimitReader(f, 1<<20)).Decode(&st); err != nil {
+		return err
+	}
+	if st.DNS != nil {
+		err = dnsRestore(st.DNS)
+	}
+	// Linux keeps the proxy in the user's desktop settings, which root
+	// can't reach as theirs: the client restores it as it opens next.
+	if st.Proxy != nil && (runtime.GOOS != "linux" || os.Geteuid() != 0) {
+		err = errors.Join(err, proxyRestore(st.Proxy))
+	}
+	return err
+}
+
 // Restore restores everything changed.
 func (m *Manager) Restore() error {
 	return errors.Join(m.ClearDNS(), m.ClearProxy())
 }
+
+// Path is the state file's.
+func (m *Manager) Path() string { return m.path }
 
 // Proxied reports whether the proxy settings are ours.
 func (m *Manager) Proxied() bool {

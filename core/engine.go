@@ -34,6 +34,7 @@ import (
 
 	"github.com/SUDOKU-ASCII/tsudoku-desktop/ctl"
 	"github.com/SUDOKU-ASCII/tsudoku-desktop/profile"
+	"github.com/SUDOKU-ASCII/tsudoku-desktop/sysnet"
 )
 
 type engine struct {
@@ -110,6 +111,15 @@ func Run(control, tokenFile string) error {
 	c.Send(ctl.Event{Ready: ready})
 	go e.report(c)
 	next := e.serve(c)
+	if next == "" && st.System != "" {
+		// A client that closes us puts the system's settings back first,
+		// and removes the file. One killed left them pointing at us, the
+		// DNS at the TUN: they go back before it goes, so the machine is
+		// not left without a network.
+		if err := sysnet.Undo(st.System); err != nil {
+			fmt.Fprintln(os.Stderr, "tsudoku-core: the system's settings:", err)
+		}
+	}
 	e.stop()
 	if next != "" {
 		return spawn(control, tokenFile, next)

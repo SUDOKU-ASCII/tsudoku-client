@@ -211,7 +211,7 @@ func (a *App) starter() *ctl.Start {
 		return nil
 	}
 	s := &a.st.Settings
-	return &ctl.Start{Config: s.Effective(n), TUN: s.TUN, Stack: s.Stack}
+	return &ctl.Start{Config: s.Effective(n), TUN: s.TUN, Stack: s.Stack, System: a.ses.sys.Path()}
 }
 
 // connect starts a core, asking for the password first if it needs root.
