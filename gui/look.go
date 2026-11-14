@@ -71,10 +71,10 @@ var (
 		danger: ui.Hex("#C8281E"),
 	}
 	darkPalette = palette{
-		paper:  ui.Hex("#11110F"),
-		sheet:  ui.Hex("#1C1C19"),
+		paper:  ui.Hex("#22211E"),
+		sheet:  ui.Hex("#2C2B27"),
 		ink:    ui.Hex("#EDEBE5"),
-		muted:  ui.Hex("#8D8B84"),
+		muted:  ui.Hex("#9B998F"),
 		faint:  ui.RGBA(237, 235, 229, 0.07),
 		rule:   ui.RGBA(237, 235, 229, 0.15),
 		accent: ui.Hex("#FF5A14"),
