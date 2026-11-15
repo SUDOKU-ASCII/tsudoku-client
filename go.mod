@@ -4,9 +4,10 @@ go 1.27.3
 
 require (
 	github.com/SUDOKU-ASCII/tsudoku v0.0.0-20261111044407-679052422283
-	github.com/egoist/mygo v0.8.4-0.20261110145816-daf6341a2fe0
+	github.com/egoist/mygo v0.9.1
+	github.com/sagernet/quic-go v0.61.0-sing-box-mod.13
 	github.com/sagernet/sing v0.9.7-0.20261110095940-27b73774b240
-	github.com/sagernet/sing-tun v0.9.7-0.20261109145802-79ed0653fdc6
+	github.com/sagernet/sing-tun v0.9.7-0.20261114080500-78e734ea0994
 	golang.org/x/net v0.62.0
 	golang.org/x/sys v0.50.0
 	rsc.io/qr v0.2.0
@@ -31,8 +32,7 @@ require (
 	github.com/sagernet/fswatch v0.1.2 // indirect
 	github.com/sagernet/gvisor v0.0.0-20260727.0-sing-box-mod.1 // indirect
 	github.com/sagernet/netlink v0.0.0-20260814022025-64455d367bbf // indirect
-	github.com/sagernet/nftables v0.3.0-mod.4 // indirect
-	github.com/sagernet/quic-go v0.61.0-sing-box-mod.13 // indirect
+	github.com/sagernet/nftables v0.3.0-mod.4.0.20261114074246-0b310c3e010b // indirect
 	github.com/sagernet/sing-quic v0.7.1 // indirect
 	github.com/ulikunitz/xz v0.5.15 // indirect
 	github.com/vishvananda/netns v0.0.4 // indirect
