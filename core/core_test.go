@@ -165,7 +165,8 @@ func TestStartFails(t *testing.T) {
 	st.Config.Server, st.Config.Listen = "127.0.0.1:1", ln.Addr().String()
 	_, st.Config.ServerKey = session.GenerateKey()
 	st.Config.PrivateKey, _ = session.GenerateKey()
-	if _, err := start(st); err == nil || !strings.Contains(err.Error(), "address already in use") {
+	// It names the address taken; the words for why are the system's.
+	if _, err := start(st); err == nil || !strings.Contains(err.Error(), ln.Addr().String()) {
 		t.Fatalf("start: %v", err)
 	}
 }
