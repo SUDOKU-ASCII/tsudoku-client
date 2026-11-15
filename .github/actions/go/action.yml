@@ -16,5 +16,9 @@ runs:
       env:
         TOKEN: ${{ inputs.token }}
       run: |
+        if [ -z "$TOKEN" ]; then
+          echo "::error::The secret TSUDOKU_TOKEN is not set: add a fine-grained token that reads SUDOKU-ASCII/tsudoku (Contents: read) under Settings → Secrets and variables → Actions."
+          exit 1
+        fi
         git config --global url."https://x-access-token:$TOKEN@github.com/SUDOKU-ASCII/".insteadOf "https://github.com/SUDOKU-ASCII/"
         echo GOPRIVATE=github.com/SUDOKU-ASCII >> "$GITHUB_ENV"
