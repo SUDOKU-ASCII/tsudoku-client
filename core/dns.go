@@ -28,7 +28,8 @@ type dnsServer struct {
 	phys *physical
 	lan  atomic.Pointer[[]netip.Addr] // the local network's servers
 
-	doh   []string        // DoH servers, for the types not faked
+	far   *farDNS         // for the types not faked, but the local network's
+	doh   []string        // DoH servers, for those without far
 	hosts map[string]bool // their names, which are resolved locally
 	hc    *http.Client
 	best  atomic.Int32
@@ -208,6 +209,13 @@ func (d *dnsServer) askDoH(ctx context.Context, m []byte) ([]byte, error) {
 	id := binary.BigEndian.Uint16(m)
 	m = bytes.Clone(m)
 	m[0], m[1] = 0, 0 // as RFC 8484 asks, for caches
+	if d.far != nil { // no name leaves by a resolver in China
+		resp, err := d.far.ask(ctx, m)
+		if err == nil {
+			binary.BigEndian.PutUint16(resp, id)
+		}
+		return resp, err
+	}
 	var err error
 	for i := range d.doh {
 		s := (int(d.best.Load()) + i) % len(d.doh)

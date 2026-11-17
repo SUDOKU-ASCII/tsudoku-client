@@ -63,6 +63,7 @@ func (e *engine) startTUN(server netip.Addr, lan []netip.Addr) error {
 		}
 	}
 	e.ds = newDNSServer(e.fake, e.phys, e.cfg.DNS, lan)
+	e.ds.far = e.far
 	var err error
 	if e.tunIf, err = tun.New(opts); err != nil {
 		return err

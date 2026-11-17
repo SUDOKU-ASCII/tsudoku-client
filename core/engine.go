@@ -46,6 +46,7 @@ type engine struct {
 	open   func(address string) (net.Conn, error) // through the server, always
 	rt     *route.Router
 	dns    *doh.Resolver
+	far    *farDNS      // abroad, through the server, for names no rule routes
 	h      http.Handler // tsudoku's API
 	ln     net.Listener // the proxy's
 	apiLn  net.Listener
@@ -194,6 +195,7 @@ func start(st *ctl.Start) (e *engine, err error) {
 	// tsudoku routes a name by the rules of names alone; what they miss
 	// is routed by its address here, as the TUN's flows are.
 	e.open = cl.OpenTCP
+	e.far = newFarDNS(e.open)
 	cl.OpenTCP = func(address string) (net.Conn, error) {
 		host, port, err := net.SplitHostPort(address)
 		if err != nil {
@@ -292,7 +294,8 @@ func resolver(servers []string) *doh.Resolver {
 	return doh.New(servers)
 }
 
-// byAddress is the address of host, found over DoH, and the rule that
+// byAddress is the address of host, found over DoH abroad, through the
+// server, then in China if it is there, and the rule that
 // routes it direct, if pac mode would send host through the server for
 // want of a rule of names: a site in China off the lists of names is
 // still on the list of its networks. "" if not.
@@ -305,14 +308,30 @@ func (e *engine) byAddress(ctx context.Context, host string) (netip.Addr, string
 	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	ips, err := e.dns.Lookup(ctx, host)
-	if err != nil || len(ips) == 0 || fakeNet.Contains(ips[0]) {
-		return netip.Addr{}, ""
-	}
-	if a, rule := e.rt.Route("", ips[0]); a == route.Direct {
+	if e.far == nil { // in tests: the system's
+		ips, err := e.dns.Lookup(ctx, host)
+		if err != nil || len(ips) == 0 || fakeNet.Contains(ips[0]) {
+			return netip.Addr{}, ""
+		}
+		a, rule := e.rt.Route("", ips[0])
+		if a != route.Direct {
+			return netip.Addr{}, ""
+		}
 		return ips[0], rule
 	}
-	return netip.Addr{}, ""
+	ip := e.far.lookup(ctx, host)
+	if !ip.IsValid() || fakeNet.Contains(ip) {
+		return netip.Addr{}, ""
+	}
+	a, rule := e.rt.Route("", ip)
+	if a != route.Direct {
+		return netip.Addr{}, ""
+	}
+	// In China, then: its resolvers may ask, and answer with a nearer CDN.
+	if ips, err := e.dns.Lookup(ctx, host); err == nil && len(ips) > 0 && !fakeNet.Contains(ips[0]) {
+		ip = ips[0]
+	}
+	return ip, rule
 }
 
 // prepare checks cfg and fills in what it leaves to be worked out,
