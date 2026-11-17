@@ -15,7 +15,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/SUDOKU-ASCII/tsudoku-desktop/ctl"
+	"github.com/SUDOKU-ASCII/tsudoku-client/ctl"
 )
 
 // Launcher starts cores that dial back to it.

@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/SUDOKU-ASCII/tsudoku-desktop/core"
+	"github.com/SUDOKU-ASCII/tsudoku-client/core"
 )
 
 func main() {

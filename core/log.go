@@ -6,7 +6,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/SUDOKU-ASCII/tsudoku-desktop/ctl"
+	"github.com/SUDOKU-ASCII/tsudoku-client/ctl"
 )
 
 // The core's own lines join tsudoku's on their way to the client, or

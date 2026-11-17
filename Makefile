@@ -1,4 +1,4 @@
-# The app is two programs: the window (cmd/tsudoku-desktop), which mygo
+# The app is two programs: the window (cmd/tsudoku-client), which mygo
 # builds and packages, and the core (cmd/tsudoku-core), which carries the
 # traffic, as root for the TUN. The core is built first into the
 # platform's resources, where mygo ships and signs it with the app.

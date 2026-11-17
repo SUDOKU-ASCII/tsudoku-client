@@ -10,9 +10,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/SUDOKU-ASCII/tsudoku-desktop/ctl"
-	"github.com/SUDOKU-ASCII/tsudoku-desktop/launch"
-	"github.com/SUDOKU-ASCII/tsudoku-desktop/sysnet"
+	"github.com/SUDOKU-ASCII/tsudoku-client/ctl"
+	"github.com/SUDOKU-ASCII/tsudoku-client/launch"
+	"github.com/SUDOKU-ASCII/tsudoku-client/sysnet"
 )
 
 // A session runs cores, one after another as the node or the settings

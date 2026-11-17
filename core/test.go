@@ -10,7 +10,7 @@ import (
 	"github.com/SUDOKU-ASCII/tsudoku/proxy"
 	"github.com/SUDOKU-ASCII/tsudoku/session"
 
-	"github.com/SUDOKU-ASCII/tsudoku-desktop/ctl"
+	"github.com/SUDOKU-ASCII/tsudoku-client/ctl"
 )
 
 // test times t through its node. With a TUN, the node is dialed on the

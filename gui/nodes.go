@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/SUDOKU-ASCII/tsudoku-desktop/ctl"
-	"github.com/SUDOKU-ASCII/tsudoku-desktop/profile"
+	"github.com/SUDOKU-ASCII/tsudoku-client/ctl"
+	"github.com/SUDOKU-ASCII/tsudoku-client/profile"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"

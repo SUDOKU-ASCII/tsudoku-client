@@ -21,7 +21,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/SUDOKU-ASCII/tsudoku-desktop/profile"
+	"github.com/SUDOKU-ASCII/tsudoku-client/profile"
 )
 
 // Start is what to run.

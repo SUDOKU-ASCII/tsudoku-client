@@ -3,7 +3,7 @@ package gui
 import (
 	"strings"
 
-	"github.com/SUDOKU-ASCII/tsudoku-desktop/ctl"
+	"github.com/SUDOKU-ASCII/tsudoku-client/ctl"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )

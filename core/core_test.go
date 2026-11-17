@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/SUDOKU-ASCII/tsudoku-desktop/ctl"
-	"github.com/SUDOKU-ASCII/tsudoku-desktop/profile"
+	"github.com/SUDOKU-ASCII/tsudoku-client/ctl"
+	"github.com/SUDOKU-ASCII/tsudoku-client/profile"
 	"github.com/SUDOKU-ASCII/tsudoku/session"
 
 	"golang.org/x/net/dns/dnsmessage"

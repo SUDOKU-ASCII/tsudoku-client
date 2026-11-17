@@ -6,7 +6,7 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/SUDOKU-ASCII/tsudoku-desktop/ctl"
+	"github.com/SUDOKU-ASCII/tsudoku-client/ctl"
 )
 
 // The last words start afresh, and a link in their place is not followed:

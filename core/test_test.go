@@ -12,8 +12,8 @@ import (
 	"github.com/SUDOKU-ASCII/tsudoku/proxy"
 	"github.com/SUDOKU-ASCII/tsudoku/session"
 
-	"github.com/SUDOKU-ASCII/tsudoku-desktop/ctl"
-	"github.com/SUDOKU-ASCII/tsudoku-desktop/profile"
+	"github.com/SUDOKU-ASCII/tsudoku-client/ctl"
+	"github.com/SUDOKU-ASCII/tsudoku-client/profile"
 )
 
 // TestNode tests a node through a real server, and leaves nothing open.

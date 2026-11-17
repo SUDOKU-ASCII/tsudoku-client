@@ -1,4 +1,4 @@
-module github.com/SUDOKU-ASCII/tsudoku-desktop
+module github.com/SUDOKU-ASCII/tsudoku-client
 
 go 1.27.3
 

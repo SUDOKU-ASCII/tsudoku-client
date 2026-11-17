@@ -15,7 +15,7 @@ import (
 
 	"github.com/SUDOKU-ASCII/tsudoku/route"
 
-	"github.com/SUDOKU-ASCII/tsudoku-desktop/ctl"
+	"github.com/SUDOKU-ASCII/tsudoku-client/ctl"
 )
 
 // external is the API served to dashboards: tsudoku's, its log level ours

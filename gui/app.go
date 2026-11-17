@@ -9,10 +9,10 @@ import (
 	"runtime"
 	"time"
 
-	"github.com/SUDOKU-ASCII/tsudoku-desktop/ctl"
-	"github.com/SUDOKU-ASCII/tsudoku-desktop/launch"
-	"github.com/SUDOKU-ASCII/tsudoku-desktop/profile"
-	"github.com/SUDOKU-ASCII/tsudoku-desktop/sysnet"
+	"github.com/SUDOKU-ASCII/tsudoku-client/ctl"
+	"github.com/SUDOKU-ASCII/tsudoku-client/launch"
+	"github.com/SUDOKU-ASCII/tsudoku-client/profile"
+	"github.com/SUDOKU-ASCII/tsudoku-client/sysnet"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )

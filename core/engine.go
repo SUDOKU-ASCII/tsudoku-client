@@ -32,9 +32,9 @@ import (
 	"github.com/SUDOKU-ASCII/tsudoku/session"
 	"github.com/sagernet/sing-tun"
 
-	"github.com/SUDOKU-ASCII/tsudoku-desktop/ctl"
-	"github.com/SUDOKU-ASCII/tsudoku-desktop/profile"
-	"github.com/SUDOKU-ASCII/tsudoku-desktop/sysnet"
+	"github.com/SUDOKU-ASCII/tsudoku-client/ctl"
+	"github.com/SUDOKU-ASCII/tsudoku-client/profile"
+	"github.com/SUDOKU-ASCII/tsudoku-client/sysnet"
 )
 
 type engine struct {

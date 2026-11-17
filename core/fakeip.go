@@ -5,7 +5,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/SUDOKU-ASCII/tsudoku-desktop/ctl"
+	"github.com/SUDOKU-ASCII/tsudoku-client/ctl"
 )
 
 // fakeIPs gives each name looked up an address of its own in 198.18.0.0/16,
