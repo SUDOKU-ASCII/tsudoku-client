@@ -18,6 +18,7 @@ import (
 	"github.com/sagernet/sing/common/control"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
+	"go4.org/netipx"
 
 	"github.com/SUDOKU-ASCII/tsudoku/mux"
 	"github.com/SUDOKU-ASCII/tsudoku/proxy"
@@ -39,6 +40,16 @@ func (e *engine) startTUN(server netip.Addr, lan []netip.Addr) error {
 		Logger:           singLog{},
 		// The utun's pending packets are bounded by its socket's buffer.
 		EXP_MultiPendingPackets: runtime.GOOS == "darwin",
+	}
+	// The local network's addresses, link-local, private and multicast, are
+	// left to it: the Mac's Continuity, as iPhone Mirroring, and devices on
+	// the network, are reached by them, and none leaves it.
+	for _, p := range local.Prefixes() {
+		if p.Addr().Is4() {
+			opts.Inet4RouteExcludeAddress = append(opts.Inet4RouteExcludeAddress, p)
+		} else {
+			opts.Inet6RouteExcludeAddress = append(opts.Inet6RouteExcludeAddress, p)
+		}
 	}
 	// The server, and the DoH servers given by address, are reached past
 	// the TUN: tsudoku's resolver dials as the system routes, and through
@@ -88,6 +99,23 @@ func (e *engine) startTUN(server netip.Addr, lan []netip.Addr) error {
 	})
 	return nil
 }
+
+// local are the addresses that do not leave the local network, but the
+// TUN's own, which the system asks for DNS. IPv6's private addresses
+// hold the TUN's, and stay.
+var local = func() *netipx.IPSet {
+	var b netipx.IPSetBuilder
+	for _, p := range []string{
+		"10.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16",
+		"224.0.0.0/4", "255.255.255.255/32",
+		"fe80::/10", "ff00::/8",
+	} {
+		b.AddPrefix(netip.MustParsePrefix(p))
+	}
+	b.RemovePrefix(tunNet4.Masked())
+	s, _ := b.IPSet()
+	return s
+}()
 
 func (e *engine) stopTUN() {
 	if e.stack != nil {
