@@ -48,7 +48,7 @@ func (a *App) panelView(c *ui.Context) {
 		}
 		panelRule(c, p)
 		ui.Row(c).Padding(4, 8, 0).Children(func() {
-			if panelItem(c, p, tr("Open tsudoku"), keyHint("O")) {
+			if panelItem(c, p, tr("Open tsudoku"), "") {
 				a.panel.Close()
 				a.show()
 			}
