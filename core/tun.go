@@ -172,13 +172,25 @@ func (e *engine) flowOf(ctx context.Context, network string, src, dst M.Socksadd
 func (e *engine) adopt(f *flow, host string) {
 	if a, rule := e.rt.Route(host, netip.Addr{}); rule != "" {
 		f.Host, f.Action, f.Rule, f.IP = host, a, rule, netip.Addr{}
+	} else if e.stranded(f) {
+		f.Host, f.IP = host, netip.Addr{} // dialed by name, over IPv4
 	}
+}
+
+// stranded tells whether f goes direct to an IPv6 address on a network
+// without IPv6, as when an application asks its own DNS, which answers
+// for IPv6 since the TUN has it: such a flow goes by the name it was
+// sniffed to name, else is refused at once, for the application to try
+// IPv4, not left to time out.
+func (e *engine) stranded(f *flow) bool {
+	return f.Action == route.Direct && f.IP.Is6() && !e.phys.has6()
 }
 
 var (
 	errStale  = errors.New("a fake address that names nothing")
 	errReject = errors.New("rejected")
 	errLoop   = errors.New("a fake address, direct")
+	errNo6    = errors.New("no IPv6 on this network")
 )
 
 func (f *flow) target() string {
@@ -195,7 +207,7 @@ func (e *engine) NewConnectionEx(ctx context.Context, conn net.Conn, src, dst M.
 		return
 	}
 	f, err := e.flowOf(ctx, "tcp", src, dst)
-	if err == nil && f.Host == "" && f.Rule == "" && sniffed[f.Port] && e.rt.Mode() == "pac" {
+	if err == nil && f.Host == "" && (f.Rule == "" && e.rt.Mode() == "pac" || e.stranded(f)) && sniffed[f.Port] {
 		// By an address no rule matched, which the application found by
 		// its own DNS or by heart: the host it names in TLS or HTTP
 		// routes it, if a rule matches that.
@@ -236,6 +248,9 @@ func (e *engine) dial(ctx context.Context, network string, f *flow) (net.Conn, e
 		if err != nil {
 			return nil, err
 		}
+		if !e.phys.has6() {
+			ips = slices.DeleteFunc(ips, netip.Addr.Is6)
+		}
 		if len(ips) == 0 {
 			return nil, errors.New("no address for " + f.Host)
 		}
@@ -245,6 +260,9 @@ func (e *engine) dial(ctx context.Context, network string, f *flow) (net.Conn, e
 	if fakeNet.Contains(ip) { // DoH failed, and the system asked us
 		return nil, errLoop
 	}
+	if ip.Is6() && !e.phys.has6() {
+		return nil, errNo6
+	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	return e.phys.dialer.DialContext(ctx, network, netip.AddrPortFrom(ip, f.Port).String())
@@ -253,7 +271,7 @@ func (e *engine) dial(ctx context.Context, network string, f *flow) (net.Conn, e
 func (e *engine) NewPacketConnectionEx(ctx context.Context, conn N.PacketConn, src, dst M.Socksaddr, onClose N.CloseHandlerFunc) {
 	f, err := e.flowOf(ctx, "udp", src, dst)
 	var held [][]byte // read to sniff, and sent first
-	if err == nil && f.Host == "" && f.Rule == "" && f.Port == 443 && e.rt.Mode() == "pac" {
+	if err == nil && f.Host == "" && (f.Rule == "" && e.rt.Mode() == "pac" || e.stranded(f)) && f.Port == 443 {
 		// QUIC by an address no rule matched: as by TCP, the name in its
 		// ClientHello routes it, if a rule matches that.
 		var host string

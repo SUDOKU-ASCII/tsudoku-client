@@ -70,6 +70,20 @@ func (p *physical) ifName() string {
 	return ""
 }
 
+// has6 tells whether the default interface has a global IPv6 address, by
+// which what goes direct to an IPv6 address can leave. Many networks give
+// none, though the TUN takes IPv6, so that none of it leaks.
+func (p *physical) has6() bool {
+	if i := p.ifMon.DefaultInterface(); i != nil {
+		for _, a := range i.Addresses {
+			if ip := a.Addr(); ip.Is6() && !ip.Is4In6() && ip.IsGlobalUnicast() && !ip.IsPrivate() {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (p *physical) close() {
 	p.ifMon.Close()
 	p.netMon.Close()
