@@ -69,11 +69,28 @@ type engine struct {
 	sessions struct { // server connections, closed when an in-process core stops
 		mu    sync.Mutex
 		done  bool
-		conns []net.Conn
+		conns map[*trackedConn]struct{}
 	}
+
+	quietCh chan bool // latest quiet state for report
 
 	logMu   sync.Mutex         // the client and the API set the level
 	logStop context.CancelFunc // the forwarding of tsudoku's log
+}
+
+type trackedConn struct {
+	net.Conn
+	e    *engine
+	once sync.Once
+}
+
+func (tc *trackedConn) Close() error {
+	tc.once.Do(func() {
+		tc.e.sessions.mu.Lock()
+		delete(tc.e.sessions.conns, tc)
+		tc.e.sessions.mu.Unlock()
+	})
+	return tc.Conn.Close()
 }
 
 // Serve runs a core in the client's own process, for platforms such as
@@ -98,9 +115,11 @@ func Serve(control, token string) error {
 			vpn.StopService()
 		}
 	}()
-	logWant.Store(lInfo)
-	logTo.Store(c)
-	defer logTo.CompareAndSwap(c, nil)
+	resetLogState(c)
+	defer func() {
+		logTo.CompareAndSwap(c, nil)
+		setLogQuiet(false, nil)
+	}()
 	e, err := start(&st)
 	if err != nil {
 		c.Send(ctl.Event{Fatal: err.Error()})
@@ -145,8 +164,7 @@ func Run(control, tokenFile string) error {
 	if err := c.Recv(&st); err != nil {
 		return err
 	}
-	logWant.Store(lInfo)
-	logTo.Store(c)
+	resetLogState(c)
 	if st.Tests != nil {
 		tests(c, st.Tests)
 		return nil
@@ -185,7 +203,8 @@ func Run(control, tokenFile string) error {
 // start runs st's client.
 func start(st *ctl.Start) (e *engine, err error) {
 	cfg := &st.Config
-	e = &engine{st: st, cfg: cfg}
+	e = &engine{st: st, cfg: cfg, quietCh: make(chan bool, 1)}
+	e.sessions.conns = make(map[*trackedConn]struct{})
 	e.ctx, e.cancel = context.WithCancel(context.Background())
 	undo := e // e is nil once an error is returned
 	defer func() {
@@ -237,16 +256,19 @@ func start(st *ctl.Start) (e *engine, err error) {
 	cl.Router, cl.DNS, cl.Track = e.rt, e.dns, proxy.NewTracker()
 	e.cl = cl
 	keep := func(c net.Conn, err error) (net.Conn, error) {
-		if err == nil {
-			e.sessions.mu.Lock()
-			if e.sessions.done {
-				c.Close()
-			} else {
-				e.sessions.conns = append(e.sessions.conns, c)
-			}
-			e.sessions.mu.Unlock()
+		if err != nil {
+			return nil, err
 		}
-		return c, err
+		tc := &trackedConn{Conn: c, e: e}
+		e.sessions.mu.Lock()
+		if e.sessions.done {
+			e.sessions.mu.Unlock()
+			c.Close()
+			return nil, net.ErrClosed
+		}
+		e.sessions.conns[tc] = struct{}{}
+		e.sessions.mu.Unlock()
+		return tc, nil
 	}
 	rawDial := cl.Dial
 	cl.Dial = func() (net.Conn, error) { return keep(rawDial()) }
@@ -463,11 +485,15 @@ func (e *engine) stop() {
 	}
 	e.sessions.mu.Lock()
 	e.sessions.done = true
-	for _, c := range e.sessions.conns {
-		c.Close()
+	conns := make([]*trackedConn, 0, len(e.sessions.conns))
+	for tc := range e.sessions.conns {
+		conns = append(conns, tc)
 	}
 	e.sessions.conns = nil
 	e.sessions.mu.Unlock()
+	for _, tc := range conns {
+		tc.Conn.Close()
+	}
 	e.stopTUN()
 	if e.phys != nil {
 		e.phys.close()
@@ -504,6 +530,8 @@ func (e *engine) serve(c *ctl.Conn) string {
 			}
 		case cmd.Log != "":
 			e.setLevel(cmd.Log)
+		case cmd.Quiet != nil:
+			e.setQuiet(*cmd.Quiet, c)
 		case cmd.Conns:
 			c.Send(ctl.Event{Conns: e.conns()})
 		case cmd.Close != "":
@@ -537,22 +565,88 @@ func (e *engine) totals() (up, down uint64) {
 	return up, down
 }
 
-// report sends the traffic every second.
+func (e *engine) setQuiet(q bool, c *ctl.Conn) {
+	setLogQuiet(q, c)
+	select {
+	case <-e.quietCh:
+	default:
+	}
+	e.quietCh <- q
+}
+
+// report sends the traffic every second while watched, and while quiet
+// wakes only on the hour to keep the hourly usage whole if bytes moved.
 func (e *engine) report(c *ctl.Conn) {
-	t := time.NewTicker(time.Second)
-	defer t.Stop()
-	up, down := e.totals()
-	for {
-		select {
-		case <-t.C:
-		case <-e.ctx.Done():
-			return
+	var tick *time.Ticker
+	var hour *time.Timer
+	stopAll := func() {
+		if tick != nil {
+			tick.Stop()
+			tick = nil
 		}
+		if hour != nil {
+			hour.Stop()
+			hour = nil
+		}
+	}
+	defer stopAll()
+
+	quiet := false
+	arm := func() {
+		stopAll()
+		if quiet {
+			now := time.Now()
+			hour = time.NewTimer(now.Truncate(time.Hour).Add(time.Hour).Sub(now) + 50*time.Millisecond)
+		} else {
+			tick = time.NewTicker(time.Second)
+		}
+	}
+	arm()
+
+	up, down := e.totals()
+	send := func(onlyMoved bool) bool {
 		u, d := e.totals()
+		if onlyMoved && u == up && d == down {
+			return true
+		}
 		if c.Send(ctl.Event{Traffic: &ctl.Traffic{Up: u - up, Down: d - down, UpTotal: u, DownTotal: d}}) != nil {
-			return
+			return false
 		}
 		up, down = u, d
+		return true
+	}
+
+	for {
+		var tc <-chan time.Time
+		var hc <-chan time.Time
+		if tick != nil {
+			tc = tick.C
+		}
+		if hour != nil {
+			hc = hour.C
+		}
+		select {
+		case <-e.ctx.Done():
+			return
+		case q := <-e.quietCh:
+			if q == quiet {
+				continue
+			}
+			quiet = q
+			arm()
+			if !quiet && !send(false) {
+				return
+			}
+		case <-tc:
+			if !send(false) {
+				return
+			}
+		case <-hc:
+			if !send(true) {
+				return
+			}
+			arm()
+		}
 	}
 }
 

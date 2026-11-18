@@ -34,20 +34,26 @@ func (a *App) logsPage(c *ui.Context, p *palette) {
 	ui.Column(c).Fill().Padding(pt, px, pb).Children(func() {
 		pageHead(c, p, pageLogs, func() {
 			v.level, _ = choice(c, p, "level", v.level, tr("All"), tr("Info"), tr("Warnings"), tr("Errors"))
-			ui.Box(c).Width(12)
-			if ui.Button(c, tr("Copy")).Disabled(len(idx) == 0).Clicked() {
-				var b strings.Builder
-				for _, i := range idx {
-					l := r.at(i)
-					b.WriteString(l.Time.Format("15:04:05 ") + l.Level + " " + l.Message + "\n")
+			if compact(c) {
+				ui.Spacer(c)
+			} else {
+				ui.Box(c).Width(12)
+			}
+			ui.Row(c).Gap(8).Children(func() {
+				if ui.Button(c, tr("Copy")).Disabled(len(idx) == 0).Clicked() {
+					var b strings.Builder
+					for _, i := range idx {
+						l := r.at(i)
+						b.WriteString(l.Time.Format("15:04:05 ") + l.Level + " " + l.Message + "\n")
+					}
+					mygo.Clipboard.WriteText(b.String())
+					a.toast(tr("Copied."))
 				}
-				mygo.Clipboard.WriteText(b.String())
-				a.toast(tr("Copied."))
-			}
-			if ui.Button(c, tr("Clear")).Disabled(r.n == 0).Clicked() {
-				r.clear()
-				v.logIdx = v.logIdx[:0]
-			}
+				if ui.Button(c, tr("Clear")).Disabled(r.n == 0).Clicked() {
+					r.clear()
+					v.logIdx = v.logIdx[:0]
+				}
+			})
 		})
 		v.logs.FollowEnd = true
 		v.logs.Key = func(i int) any { return first + uint64(idx[i]) }

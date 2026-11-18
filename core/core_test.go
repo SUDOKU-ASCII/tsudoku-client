@@ -193,7 +193,7 @@ func TestExternalTells(t *testing.T) {
 	defer logTo.Store(nil)
 
 	st := &ctl.Start{Config: profile.Defaults()}
-	st.Config.Server, st.Config.Rules = "127.0.0.1:1", []string{}
+	st.Config.Server, st.Config.Rules = "127.0.0.1:1", []string{"_DOMAIN-SUFFIX,example.com"}
 	_, st.Config.ServerKey = session.GenerateKey()
 	st.Config.PrivateKey, _ = session.GenerateKey()
 	e, err := start(st)
@@ -253,7 +253,7 @@ func TestServe(t *testing.T) {
 		t.Fatal(err)
 	}
 	st := &ctl.Start{Config: profile.Defaults()}
-	st.Config.Server, st.Config.Rules = "127.0.0.1:1", []string{}
+	st.Config.Server, st.Config.Rules = "127.0.0.1:1", []string{"_DOMAIN-SUFFIX,example.com"}
 	_, st.Config.ServerKey = session.GenerateKey()
 	st.Config.PrivateKey, _ = session.GenerateKey()
 	if err := c.Send(st); err != nil {
@@ -292,4 +292,109 @@ func TestServe(t *testing.T) {
 		}
 	}
 	c2.Close()
+}
+
+// Quiet stops 1 Hz traffic ticks and holds logs in memory while no window
+// watches, then flushes both as soon as watching resumes.
+func TestQuiet(t *testing.T) {
+	l, err := ctl.Listen()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+
+	tok := ctl.Token()
+	go Serve(l.Addr(), tok)
+	c, err := l.Accept(tok, time.Now().Add(5*time.Second), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	st := &ctl.Start{Config: profile.Defaults()}
+	st.Config.Server, st.Config.Rules = "127.0.0.1:1", []string{"_DOMAIN-SUFFIX,example.com"}
+	_, st.Config.ServerKey = session.GenerateKey()
+	st.Config.PrivateKey, _ = session.GenerateKey()
+	if err := c.Send(st); err != nil {
+		t.Fatal(err)
+	}
+	var ev ctl.Event
+	for ev.Ready == nil {
+		if err := c.Recv(&ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	q := true
+	if err := c.Send(ctl.Command{Quiet: &q}); err != nil {
+		t.Fatal(err)
+	}
+	// Ensure serve() processed Quiet by issuing a synchronous round-trip command.
+	if err := c.Send(ctl.Command{Lists: true}); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		ev = ctl.Event{}
+		if err := c.Recv(&ev); err != nil {
+			t.Fatal(err)
+		}
+		if ev.Lists != nil {
+			break
+		}
+	}
+
+	logf(lInfo, "held while sleeping 1")
+	logf(lWarn, "held while sleeping 2")
+
+	// Over 1.25 seconds of silence, neither Traffic nor Log may wake the socket.
+	quietOK := make(chan ctl.Event, 1)
+	go func() {
+		var next ctl.Event
+		if c.Recv(&next) == nil {
+			quietOK <- next
+		}
+	}()
+	select {
+	case unexpected := <-quietOK:
+		t.Fatalf("core woke socket while quiet: %+v", unexpected)
+	case <-time.After(1250 * time.Millisecond):
+	}
+
+	q = false
+	if err := c.Send(ctl.Command{Quiet: &q}); err != nil {
+		t.Fatal(err)
+	}
+	events := make(chan ctl.Event, 8)
+	go func() {
+		if first, ok := <-quietOK; ok {
+			events <- first
+		}
+		for {
+			var next ctl.Event
+			if c.Recv(&next) != nil {
+				return
+			}
+			events <- next
+		}
+	}()
+	var got1, got2, gotTraffic bool
+	deadline := time.After(3 * time.Second)
+	for !got1 || !got2 || !gotTraffic {
+		select {
+		case next := <-events:
+			for _, l := range next.Logs {
+				if l.Message == "held while sleeping 1" {
+					got1 = true
+				}
+				if l.Message == "held while sleeping 2" {
+					got2 = true
+				}
+			}
+			if next.Traffic != nil {
+				gotTraffic = true
+			}
+		case <-deadline:
+			t.Fatalf("timed out waiting for wake flush (got1=%v got2=%v traffic=%v)", got1, got2, gotTraffic)
+		}
+	}
 }

@@ -13,6 +13,7 @@ import (
 	"github.com/SUDOKU-ASCII/tsudoku-client/ctl"
 	"github.com/SUDOKU-ASCII/tsudoku-client/launch"
 	"github.com/SUDOKU-ASCII/tsudoku-client/sysnet"
+	"github.com/egoist/mygo"
 )
 
 // A session runs cores, one after another as the node or the settings
@@ -60,6 +61,7 @@ type core struct {
 	conn  *ctl.Conn
 	root  bool // it runs as root, or elevated
 	tun   bool
+	quiet bool          // told to hold 1 Hz traffic and logs
 	next  chan respawn  // the successor's Start, given before asking for it
 	start *ctl.Start    // a spare's, given before it came
 	hand  *ctl.Handover // a spare's, from its predecessor, once it came
@@ -158,15 +160,25 @@ func (s *session) read(c *core) {
 			s.a.post(func() { s.ended(c, why) })
 			return
 		}
-		s.a.post(func() { s.handle(c, &ev) })
+		mygo.RunOnMain(func() {
+			win, panel := s.handle(c, &ev)
+			if win && s.a.win != nil {
+				s.a.win.Invalidate()
+			}
+			if panel && s.a.panel != nil {
+				s.a.panel.Invalidate()
+			}
+		})
 	}
 }
 
-// handle takes an event of c on the main thread.
-func (s *session) handle(c *core, ev *ctl.Event) {
+// handle takes an event of c on the main thread, reporting which windows
+// need to draw again.
+func (s *session) handle(c *core, ev *ctl.Event) (win, panel bool) {
 	if s.cur != c {
-		return
+		return false, false
 	}
+	vis := !s.a.suspended && s.a.win != nil && s.a.win.IsVisible()
 	switch {
 	case ev.Ready != nil:
 		s.phase, s.ready = running, *ev.Ready
@@ -176,6 +188,7 @@ func (s *session) handle(c *core, ev *ctl.Event) {
 		s.applySystem()
 		s.send(ctl.Command{Lists: true})
 		s.a.started()
+		return !s.a.suspended, !s.a.suspended
 	case ev.Traffic != nil:
 		t := ev.Traffic
 		du, dd := t.UpTotal-min(c.upTotal, t.UpTotal), t.DownTotal-min(c.downTotal, t.DownTotal)
@@ -183,24 +196,47 @@ func (s *session) handle(c *core, ev *ctl.Event) {
 		s.up += du
 		s.down += dd
 		s.rate.push(sample{float32(t.Up), float32(t.Down)})
-		s.at = time.Now()
-		s.a.usage.add(time.Now(), du, dd)
+		now := time.Now()
+		s.at = now
+		wasDirty := s.a.usage.dirty
+		s.a.usage.add(now, du, dd)
+		if s.a.usage.dirty {
+			if s.a.suspended {
+				s.a.saveUsage()
+			} else if !wasDirty {
+				s.a.armUsageSave()
+			}
+		}
 		s.a.tick()
+		return vis && (s.a.v.page == pageOverview || s.a.v.page == pageUsage && (du > 0 || dd > 0)), !s.a.suspended && s.a.panel != nil
 	case ev.Log != nil:
 		s.logs.push(*ev.Log)
+		return vis && s.a.v.page == pageLogs, false
+	case len(ev.Logs) > 0:
+		for _, l := range ev.Logs {
+			s.logs.push(l)
+		}
+		return vis && s.a.v.page == pageLogs, false
 	case ev.Conns != nil:
 		s.conns = ev.Conns
+		return vis && s.a.v.page == pageConns, false
 	case ev.Lists != nil:
 		s.lists = ev.Lists
+		return vis && s.a.v.page == pageRules, false
 	case ev.Delay != nil && ev.Delay.ID != "":
 		s.a.tested(ev.Delay)
+		return vis && s.a.v.page == pageNodes, false
 	case ev.Delay != nil:
 		s.delay, s.delaying = ev.Delay, false
+		return !s.a.suspended, !s.a.suspended
 	case ev.Mode != "" || ev.Level != "":
 		s.a.told(ev.Mode, ev.Level)
+		return !s.a.suspended, !s.a.suspended
 	case ev.Fatal != "":
 		s.err = ev.Fatal
+		return !s.a.suspended, !s.a.suspended
 	}
+	return false, false
 }
 
 // ended is c's end, without a successor.
@@ -374,6 +410,15 @@ func (s *session) send(cmd ctl.Command) {
 	if c := s.cur; c != nil && c.conn != nil {
 		go c.conn.Send(cmd)
 	}
+}
+
+func (s *session) setQuiet(q bool) {
+	c := s.cur
+	if c == nil || c.conn == nil || s.phase != running || c.quiet == q {
+		return
+	}
+	c.quiet = q
+	go c.conn.Send(ctl.Command{Quiet: &q})
 }
 
 // root reports whether the core runs as root.

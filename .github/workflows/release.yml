@@ -63,8 +63,8 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: |
           if [ -n "$ANDROID_KEYSTORE" ]; then
-            echo "$ANDROID_KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.jks"
-            jq --arg ks "$RUNNER_TEMP/release.jks" --arg al "$ANDROID_KEY_ALIAS" \
+            printf '%s' "$ANDROID_KEYSTORE" | tr -d ' \t\r\n' | base64 -d > "$RUNNER_TEMP/release.keystore"
+            jq --arg ks "$RUNNER_TEMP/release.keystore" --arg al "${ANDROID_KEY_ALIAS:-tsudoku}" \
               '.android.keystore = $ks | .android.keyAlias = $al' mygo.json > mygo.json.tmp
             mv mygo.json.tmp mygo.json
           fi

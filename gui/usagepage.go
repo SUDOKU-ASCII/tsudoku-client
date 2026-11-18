@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -41,6 +42,7 @@ func (a *App) usagePage(c *ui.Context, p *palette) {
 		pageHead(c, p, pageUsage, func() {
 			if u, ok := choice(c, p, "span", v.usage, tr("24 hours"), tr("30 days")); ok {
 				v.usage = u
+				v.usagePinned = false
 			}
 		})
 		dn, du := size(down)
@@ -91,14 +93,43 @@ func (a *App) usagePage(c *ui.Context, p *palette) {
 				cell(tr("Busiest"), when, "")
 			})
 		}
-		box := ui.Box(c.Key(v.usage)).Grow(1).MinHeight(160).Margin(24, 0, 0, 0)
+		box := ui.Box(c.Key(v.usage)).Grow(1).MinHeight(160).Margin(20, 0, 0, 0)
+		if mobile {
+			box.Cursor(ui.CursorPointer)
+		}
 		rise := box.Keyframes("rise", riseFrames, ui.KeyframeOptions{})
 		px, _, over := box.PointerPosition()
+		if box.Clicked() && len(bars) > 0 {
+			w, _ := c.Size()
+			chartW := max(float32(1), w-2*upx-56)
+			if !compact(c) {
+				rw := float32(railWidth)
+				if medium(c) {
+					rw = railMediumWidth
+				}
+				chartW = max(float32(1), w-rw-2*upx-56)
+			}
+			if px >= 56 {
+				idx := min(len(bars)-1, int((px-56)/(chartW/float32(len(bars)))))
+				if v.usagePinned && v.usageBar == idx {
+					v.usagePinned = false
+				} else {
+					v.usagePinned, v.usageBar = true, idx
+				}
+				mygo.Haptics.Selection()
+			} else if v.usagePinned {
+				v.usagePinned = false
+			}
+		}
 		// The scale rules a nice unit, up to the first above the peak.
 		unit := step(float32(peak) / 4)
 		top := box.AnimateTo("top", unit*float32(max(2, math.Ceil(float64(peak)/float64(unit)))), ui.Smooth)
+		pinned := -1
+		if v.usagePinned && v.usageBar >= 0 && v.usageBar < len(bars) {
+			pinned = v.usageBar
+		}
 		box.Draw(func(pt *ui.Painter, r ui.Rect) {
-			a.drawUsage(pt, r, p, bars, at, unit, top, rise, px, over)
+			a.drawUsage(pt, r, p, bars, at, unit, top, rise, px, over, pinned, narrow)
 		})
 	})
 }
@@ -112,13 +143,13 @@ func (a *App) barTime(t time.Time) string {
 	return t.Format("Jan 2")
 }
 
-func (a *App) drawUsage(pt *ui.Painter, r ui.Rect, p *palette, bars [][2]uint64, at func(int) time.Time, unit, top, rise, px float32, over bool) {
+func (a *App) drawUsage(pt *ui.Painter, r ui.Rect, p *palette, bars [][2]uint64, at func(int) time.Time, unit, top, rise, px float32, over bool, pinned int, narrow bool) {
 	const foot, head = 22, 28 // the time labels', the reading's
 	chart := ui.Rect{X: r.X + 56, Y: r.Y + head, W: r.W - 56, H: r.H - foot - head}
 	n := len(bars)
 	slot := chart.W / float32(n)
 	gap := max(2, slot*0.28)
-	hover := -1
+	hover := pinned
 	if over && px >= chart.X-r.X {
 		hover = min(n-1, int((px-(chart.X-r.X))/slot))
 	}
@@ -179,5 +210,9 @@ func (a *App) drawUsage(pt *ui.Painter, r ui.Rect, p *palette, bars [][2]uint64,
 			{Text: tr("uploaded"), Font: mono, Size: 11, Color: p.muted},
 		}
 	}
-	pt.RichText(chart.X, r.Y, 0, spans...)
+	headX := chart.X
+	if narrow {
+		headX = r.X
+	}
+	pt.RichText(headX, r.Y, 0, spans...)
 }

@@ -22,8 +22,24 @@ import (
 // in a sheet from the right; a link pasted adds nodes at once.
 
 func pagePad(c *ui.Context) (top, x, bottom float32) {
+	w, _ := c.Size()
 	if compact(c) {
-		return 20, 20, 16
+		if w > 0 && w < 375 {
+			return 18, 16, 14
+		}
+		return 18, 20, 16
+	}
+	if short(c) {
+		return 18, 28, 14
+	}
+	if medium(c) {
+		if mobile {
+			return 36, 36, 20
+		}
+		return 48, 36, 20
+	}
+	if mobile {
+		return 36, 48, 24
 	}
 	return 56, 48, 24
 }
@@ -98,8 +114,13 @@ func (a *App) nodeRow(c *ui.Context, p *palette, i int) {
 			}
 		}
 		a.latency(c, p, n.ID)
-		showTools := hot || narrow
-		ui.Row(c).Gap(2).Opacity(row.AnimateTo("tools", b2f(showTools), ui.Snappy)).Children(func() {
+		toolsOp := b2f(hot)
+		if narrow {
+			toolsOp = 0.85
+		} else if mobile {
+			toolsOp = max(0.68, toolsOp)
+		}
+		ui.Row(c).Gap(2).Opacity(row.AnimateTo("tools", toolsOp, ui.Snappy)).Children(func() {
 			if iconButton(c, p, "qr-code", tr("Share")) {
 				a.v.qr = n.ID
 			}
@@ -107,7 +128,7 @@ func (a *App) nodeRow(c *ui.Context, p *palette, i int) {
 				a.v.edit = newEditor(n)
 			}
 		})
-		if !narrow {
+		if !narrow && !medium(c) {
 			if on {
 				label(c, tr("In use")).TextColor(p.accent).Width(52)
 			} else {
@@ -116,6 +137,9 @@ func (a *App) nodeRow(c *ui.Context, p *palette, i int) {
 		}
 	})
 	if row.Clicked() {
+		if a.st.Current != n.ID {
+			mygo.Haptics.Selection()
+		}
 		a.use(n.ID)
 	}
 }
@@ -422,10 +446,12 @@ func (a *App) sheet(c *ui.Context, p *palette) {
 		}
 		panel.Transition(ui.ElementTransition{Animation: &ui.Smooth, Enter: &ui.Motion{X: 48, Opacity: 0}, Exit: &ui.Motion{X: 48, Opacity: 0}})
 		bar := c.TitleBar()
+		top, _, bot, _ := c.SafeArea()
 		px, topPad := float32(32), max(bar.Height, 28)+8
 		if narrow {
-			top, _, _, _ := c.SafeArea()
 			px, topPad = 20, top+16
+		} else if mobile {
+			topPad = max(top+18, 24)
 		}
 		ui.Row(c).Padding(topPad, px, 20).AlignItems(ui.End).Children(func() {
 			ui.Column(c).Grow(1).Shrink(1).Gap(10).Children(func() {
@@ -503,7 +529,6 @@ func (a *App) sheet(c *ui.Context, p *palette) {
 			})
 		})
 		hairline(c, p)
-		_, _, bot, _ := c.SafeArea()
 		ui.Column(c).Padding(16, px, max(20, bot+12)).Gap(10).Children(func() {
 			if e.err != "" {
 				ui.Text(c, e.err).FontSize(12).TextColor(p.danger)
@@ -561,7 +586,12 @@ func (a *App) share(c *ui.Context, p *palette) {
 			ui.Text(c, tr("The link holds your private key: whoever has it connects as you.")).
 				FontSize(12).LineHeight(1.4).TextColor(p.muted).Shrink(1)
 		})
-		ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
+		ui.Row(c).Wrap().Gap(8).Justify(ui.End).Children(func() {
+			if mobile {
+				if ui.Button(c, tr("Share")).Clicked() {
+					go mygo.Share(mygo.ShareOptions{Text: link})
+				}
+			}
 			if ui.Button(c, tr("Copy link")).Clicked() {
 				mygo.Clipboard.Write(transfer.TextData(link), mygo.ClipboardOptions{Concealed: true})
 				a.toast(tr("Copied."))
@@ -604,30 +634,42 @@ func qrCode(c *ui.Context, p *palette, s string) ui.Element {
 
 // pageHead is a page's number, title and actions.
 func pageHead(c *ui.Context, p *palette, pg page, actions func()) {
+	w, _ := c.Size()
 	if compact(c) {
+		sz := float32(40)
+		if w > 0 && w < 375 {
+			sz = 35
+		}
 		ui.Column(c).Gap(12).Children(func() {
 			ui.Column(c).Gap(6).Children(func() {
 				label(c, "0"+strconv.Itoa(int(pg)+1)+" — "+tr(pages[pg].name)).TextColor(p.muted)
-				display(c, tr(pages[pg].name)+".", 40).NoWrap()
+				display(c, tr(pages[pg].name)+".", sz).NoWrap()
 			})
 			if actions != nil {
-				ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).Children(actions)
+				ui.Row(c).FillWidth().Wrap().Gap(8).AlignItems(ui.Center).Children(actions)
 			}
 		})
 		ui.Box(c).Height(14)
 		hairline(c, p)
 		return
 	}
-	ui.Row(c).AlignItems(ui.End).Gap(10).Children(func() {
-		ui.Column(c).Grow(1).Gap(14).Children(func() {
+	sz := float32(64)
+	gap := float32(24)
+	if short(c) {
+		sz, gap = 36, 14
+	} else if medium(c) {
+		sz, gap = 52, 20
+	}
+	ui.Row(c).Wrap().AlignItems(ui.End).Gap(12).Children(func() {
+		ui.Column(c).Grow(1).Gap(min(14, gap-4)).Children(func() {
 			label(c, "0"+strconv.Itoa(int(pg)+1)+" — "+tr(pages[pg].name)).TextColor(p.muted)
-			display(c, tr(pages[pg].name)+".", 64).NoWrap()
+			display(c, tr(pages[pg].name)+".", sz).NoWrap()
 		})
 		if actions != nil {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Margin(0, 0, 6, 0).Children(actions)
+			ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).Margin(0, 0, 4, 0).Children(actions)
 		}
 	})
-	ui.Box(c).Height(24)
+	ui.Box(c).Height(gap)
 	hairline(c, p)
 }
 
@@ -672,7 +714,11 @@ func area(c *ui.Context, p *palette, name string, v *string, hint string) {
 
 // iconButton is an icon that acts, its name in a tooltip.
 func iconButton(c *ui.Context, p *palette, ic, name string) bool {
-	b := ui.Box(c.Key(ic)).Size(30, 30).Radius(5).Center().Cursor(ui.CursorPointer).Focusable().Label(name).Tooltip(name)
+	sz := float32(30)
+	if mobile {
+		sz = 36
+	}
+	b := ui.Box(c.Key(ic)).Size(sz, sz).Radius(5).Center().Cursor(ui.CursorPointer).Focusable().Label(name).Tooltip(name)
 	hot := b.Hovered()
 	b.Background(b.AnimateColor("bg", p.ink.Alpha(0.07*b2f(hot || b.Pressed())), ui.Snappy))
 	b.Children(func() {

@@ -58,7 +58,8 @@ func (a *App) togglePanel() {
 		CornerRadius: 10,
 		Content:      ui.View(a.panelView),
 	})
-	a.panel.OnClosed(func() { a.panel = nil })
+	a.panel.OnClosed(func() { a.panel = nil; a.syncQuiet() })
+	a.syncQuiet()
 }
 
 // syncTray shows the session's state on the icon.
@@ -78,6 +79,7 @@ func (a *App) syncTray() {
 	if runtime.GOOS == "linux" {
 		a.tray.SetMenu(a.trayMenu())
 	}
+	a.syncQuiet()
 }
 
 func (a *App) trayMenu() *mygo.Menu {

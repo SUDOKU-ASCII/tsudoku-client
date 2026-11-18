@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/SUDOKU-ASCII/tsudoku-client/ctl"
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -44,6 +45,9 @@ type view struct {
 	level int // the logs shown: all, info and up, warnings and up, errors
 	usage int // the usage page's span: 0 the last day, 1 the last month
 
+	usagePinned bool // a bar of the usage chart held by tap
+	usageBar    int
+
 	connIdx, logIdx []int // the rows shown, reused
 	logSeq          uint64
 	logLevel        int
@@ -56,13 +60,32 @@ type view struct {
 	puzzle          puzzle
 }
 
-const railWidth = 212
+const (
+	railWidth       = 212
+	railMediumWidth = 188
+	mastheadHeight  = 50
+	bottomNavHeight = 58
+)
 
-// compact reports whether the window is narrow, as on a phone, where the
-// rail moves to a bar at the foot and pages stack into one column.
+// compact reports whether the window is narrow, as a phone held upright,
+// where the rail moves to a bar at the foot and pages stack into one column.
 func compact(c *ui.Context) bool {
 	w, _ := c.Size()
-	return w > 0 && w < 720
+	return w > 0 && w < 640
+}
+
+// medium reports whether the window is between a phone and a wide desktop,
+// as a tablet held upright, an unfolded foldable, or a phone on its side.
+func medium(c *ui.Context) bool {
+	w, _ := c.Size()
+	return w >= 640 && w < 960
+}
+
+// short reports whether vertical room is tight, as on a phone on its side
+// or in split-screen.
+func short(c *ui.Context) bool {
+	_, h := c.Size()
+	return h > 0 && h < 500
 }
 
 func (a *App) view(c *ui.Context) {
@@ -90,8 +113,10 @@ func (a *App) view(c *ui.Context) {
 	ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
 		a.rail(c, p)
 		ui.Box(c).Grow(1).Clip().Children(func() {
-			bar := c.TitleBar()
-			ui.Box(c).Absolute().Top(0).Left(0).Right(0).Height(max(bar.Height, 40)).DragWindow().ZIndex(1)
+			if !mobile {
+				bar := c.TitleBar()
+				ui.Box(c).Absolute().Top(0).Left(0).Right(0).Height(max(bar.Height, 40)).DragWindow().ZIndex(1)
+			}
 			ui.Column(c.Key(a.v.page)).Absolute().Fill().Transition(pageMotion).Children(func() {
 				a.pageView(c, p)
 			})
@@ -122,26 +147,54 @@ func (a *App) pageView(c *ui.Context, p *palette) {
 // masthead is the header on a phone: the wordmark and the session's state.
 func (a *App) masthead(c *ui.Context, p *palette) {
 	s := a.ses
-	ui.Row(c).Height(48).Padding(0, 20).Gap(8).AlignItems(ui.Center).
+	w, _ := c.Size()
+	px := float32(20)
+	if w > 0 && w < 375 {
+		px = 16
+	}
+	ui.Row(c).Height(mastheadHeight).Padding(0, px).Gap(10).AlignItems(ui.Center).
 		BorderWidth(0, 0, 1, 0).BorderColor(p.rule).Children(func() {
-		ui.Row(c).Gap(6).AlignItems(ui.Baseline).Children(func() {
-			display(c, "tsudoku", 24).LetterSpacing(-0.5)
+		brand := ui.Row(c).Gap(6).AlignItems(ui.Baseline).Cursor(ui.CursorPointer)
+		brand.Children(func() {
+			display(c, "tsudoku", 25).LetterSpacing(-0.5)
 			ui.Box(c).Size(6, 6).Background(p.accent)
 		})
-		ui.Spacer(c)
-		dot := ui.Box(c).Size(6, 6).Radius(3)
-		col := p.muted
-		switch s.phase {
-		case running:
-			col = p.accent
-		case starting:
-			col = p.accent.Alpha(0.3 + 0.7*dot.Loop("pulse", 1200*time.Millisecond, ui.Bounce(ui.EaseInOut)))
+		if brand.Clicked() && a.v.page != pageOverview {
+			mygo.Haptics.Selection()
+			a.goTo(pageOverview)
 		}
-		dot.Background(col)
-		label(c, tr(phaseName[s.phase])).TextColor(p.ink)
-		if n := a.st.Node(a.st.Current); n != nil {
-			ui.Box(c).Size(3, 3).Radius(1.5).Background(p.muted.Alpha(0.6))
-			ui.Text(c, n.Name).FontSize(12).TextColor(p.muted).SingleLine().MaxWidth(120)
+		ui.Spacer(c)
+
+		status := ui.Row(c).Height(32).Padding(0, 4).Gap(7).Radius(4).AlignItems(ui.Center).
+			Cursor(ui.CursorPointer).Focusable().Shrink(1)
+		if status.Pressed() || status.Hovered() {
+			status.Background(p.ink.Alpha(0.045))
+		}
+		status.Children(func() {
+			dot := ui.Box(c).Size(6, 6)
+			col := p.muted.Alpha(0.55)
+			switch s.phase {
+			case running:
+				col = p.accent
+			case starting:
+				col = p.accent.Alpha(0.3 + 0.7*dot.Loop("pulse", 1200*time.Millisecond, ui.Bounce(ui.EaseInOut)))
+			}
+			dot.Background(col)
+			label(c, tr(phaseName[s.phase])).TextColor(p.ink)
+			if a.v.page != pageOverview {
+				if n := a.st.Node(a.st.Current); n != nil {
+					ui.Box(c).Size(3, 3).Radius(1.5).Background(p.muted.Alpha(0.55))
+					ui.Text(c, n.Name).FontSize(12).TextColor(p.muted).SingleLine().Shrink(1).MaxWidth(128)
+				}
+			}
+		})
+		if status.Clicked() {
+			mygo.Haptics.Selection()
+			if a.v.page == pageOverview || a.st.Node(a.st.Current) == nil {
+				a.goTo(pageNodes)
+			} else {
+				a.goTo(pageOverview)
+			}
 		}
 	})
 }
@@ -157,8 +210,13 @@ func (a *App) bottomNav(c *ui.Context, p *palette) {
 		Background(p.paper).BorderWidth(1, 0, 0, 0).BorderColor(p.rule).Role(ui.RoleTabList).Children(func() {
 		for i, pg := range pages {
 			on := a.v.page == page(i)
-			it := ui.Column(c.Key(i)).Grow(1).Basis(0).Height(54).AlignItems(ui.Center).Justify(ui.Center).Gap(4).
+			it := ui.Column(c.Key(i)).Grow(1).Basis(0).Height(bottomNavHeight).AlignItems(ui.Center).Justify(ui.Center).Gap(5).
 				Cursor(ui.CursorPointer).Focusable().Role(ui.RoleTab).Label(tr(pg.name)).Checked(on)
+			bg := ui.Transparent
+			if it.Pressed() {
+				bg = p.ink.Alpha(0.045)
+			}
+			it.Background(it.AnimateColor("bg", bg, ui.Snappy))
 			ink := p.muted
 			if on || it.Hovered() || it.Pressed() {
 				ink = p.ink
@@ -170,10 +228,12 @@ func (a *App) bottomNav(c *ui.Context, p *palette) {
 					ui.Box(c.Key("mark")).Absolute().Top(0).Left(10).Right(10).Height(2).Background(p.accent).
 						Transition(ui.ElementTransition{Animation: &ui.Snappy, Match: marker{"nav"}})
 				}
-				ui.Icon(c, icon[pg.icon]).FontSize(17).TextColor(ink)
-				ui.Text(c, fmt.Sprintf("%02d", i+1)).Font(mono).FontSize(9).TextColor(ink).Opacity(0.55 + 0.45*mark)
+				ui.Icon(c, icon[pg.icon]).FontSize(17.5).TextColor(ink)
+				ui.Text(c, fmt.Sprintf("%02d", i+1)).Font(mono).FontSize(9.5).FontFeatures("tnum").
+					TextColor(ink).Opacity(0.5 + 0.5*mark)
 			})
-			if it.Clicked() {
+			if it.Clicked() && !on {
+				mygo.Haptics.Selection()
 				a.goTo(page(i))
 			}
 		}
@@ -206,21 +266,57 @@ func (a *App) poll() {
 
 // rail is the column of the wordmark, the pages and the state.
 func (a *App) rail(c *ui.Context, p *palette) {
-	bar := c.TitleBar()
-	ui.Column(c).Width(railWidth).BorderWidth(0, 1, 0, 0).BorderColor(p.rule).Children(func() {
-		ui.Box(c).Height(max(bar.Height, 40)).DragWindow()
-		ui.Row(c).Padding(14, 24, 36).Gap(8).AlignItems(ui.Baseline).DragWindow().Children(func() {
-			display(c, "tsudoku", 30).LetterSpacing(-0.6)
+	rw := float32(railWidth)
+	if medium(c) {
+		rw = railMediumWidth
+	}
+	sh := short(c)
+	ui.Column(c).Width(rw).BorderWidth(0, 1, 0, 0).BorderColor(p.rule).Children(func() {
+		if !mobile {
+			bar := c.TitleBar()
+			ui.Box(c).Height(max(bar.Height, 40)).DragWindow()
+		} else if sh {
+			ui.Box(c).Height(10)
+		} else {
+			ui.Box(c).Height(22)
+		}
+		pt, px, pb := float32(14), float32(24), float32(36)
+		if medium(c) {
+			px, pb = 20, 28
+		}
+		if sh {
+			pt, pb = 6, 14
+		}
+		brand := ui.Row(c).Padding(pt, px, pb).Gap(8).AlignItems(ui.Baseline)
+		if !mobile {
+			brand.DragWindow()
+		}
+		brand.Children(func() {
+			sz := float32(30)
+			if sh {
+				sz = 26
+			}
+			display(c, "tsudoku", sz).LetterSpacing(-0.6)
 			ui.Box(c).Size(7, 7).Background(p.accent)
 		})
-		ui.Column(c).Padding(0, 12).Gap(2).Children(func() {
-			for i, pg := range pages {
-				if a.navItem(c, p, i, pg.name, pg.icon) {
-					a.goTo(page(i))
+		navList := func() {
+			ui.Column(c).Padding(0, 12).Gap(2).Children(func() {
+				for i, pg := range pages {
+					if a.navItem(c, p, i, pg.name, pg.icon) {
+						if a.v.page != page(i) {
+							mygo.Haptics.Selection()
+						}
+						a.goTo(page(i))
+					}
 				}
-			}
-		})
-		ui.Spacer(c)
+			})
+		}
+		if sh {
+			ui.Scroll(c).Grow(1).Children(navList)
+		} else {
+			navList()
+			ui.Spacer(c)
+		}
 		a.railStatus(c, p)
 	})
 }
@@ -228,7 +324,13 @@ func (a *App) rail(c *ui.Context, p *palette) {
 func (a *App) navItem(c *ui.Context, p *palette, i int, name, ic string) bool {
 	c = c.Key(i)
 	on := a.v.page == page(i)
-	row := ui.Row(c).Height(34).Padding(0, 12).Gap(12).Radius(4).Cursor(ui.CursorPointer).Focusable().Label(tr(name))
+	h := float32(34)
+	if mobile && !short(c) {
+		h = 40
+	} else if short(c) {
+		h = 32
+	}
+	row := ui.Row(c).Height(h).Padding(0, 12).Gap(12).Radius(5).Cursor(ui.CursorPointer).Focusable().Label(tr(name))
 	hot := row.Hovered() || row.Pressed()
 	bg := ui.Transparent
 	switch {
@@ -250,11 +352,11 @@ func (a *App) navItem(c *ui.Context, p *palette, i int, name, ic string) bool {
 	mark = row.AnimateTo("mark", mark, ui.Snappy)
 	row.Children(func() {
 		if on {
-			ui.Box(c.Key("mark")).Absolute().Left(0).Top(11).Size(2, 12).Background(p.accent).
+			ui.Box(c.Key("mark")).Absolute().Left(0).Top((h-14)/2).Size(2, 14).Background(p.accent).
 				Transition(ui.ElementTransition{Animation: &ui.Snappy, Match: marker{"nav"}})
 		}
 		ui.Text(c, fmt.Sprintf("%02d", i+1)).Font(mono).FontSize(10).TextColor(p.muted).Opacity(0.8)
-		ui.Text(c, tr(name)).FontSize(13).FontWeight(500).TextColor(ink).Grow(1)
+		ui.Text(c, tr(name)).FontSize(13).FontWeight(500).TextColor(ink).Grow(1).SingleLine()
 		ui.Icon(c, icon[ic]).FontSize(14).TextColor(ink).Opacity(0.4 + 0.6*mark)
 	})
 	return row.Clicked()
@@ -264,10 +366,17 @@ func (a *App) navItem(c *ui.Context, p *palette, i int, name, ic string) bool {
 // session does, and through which node.
 func (a *App) railStatus(c *ui.Context, p *palette) {
 	s := a.ses
-	ui.Column(c).Padding(16, 24, 22).Gap(6).BorderWidth(1, 0, 0, 0).BorderColor(p.rule).Children(func() {
+	px, py := float32(24), float32(16)
+	if medium(c) {
+		px = 20
+	}
+	if short(c) {
+		py = 10
+	}
+	ui.Column(c).Padding(py, px, py+4).Gap(6).BorderWidth(1, 0, 0, 0).BorderColor(p.rule).Children(func() {
 		ui.Row(c).Gap(8).Children(func() {
-			dot := ui.Box(c).Size(6, 6).Radius(3)
-			col := p.muted
+			dot := ui.Box(c).Size(6, 6)
+			col := p.muted.Alpha(0.55)
 			switch s.phase {
 			case running:
 				col = p.accent

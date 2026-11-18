@@ -192,8 +192,10 @@ internal object NetworkMonitor {
                         publish()
                     }
                     override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
-                        current = network
-                        publish()
+                        if (current != network) {
+                            current = network
+                            publish()
+                        }
                     }
                     override fun onLinkPropertiesChanged(network: Network, lp: LinkProperties) {
                         current = network
@@ -275,6 +277,8 @@ class TsudokuVpnService : VpnService() {
     var hasTun: Boolean = false
         private set
     private var currentTitle: String = "tsudoku"
+    private var lastUnderlying: Network? = null
+    private var underlyingSet: Boolean = false
 
     override fun onCreate() {
         super.onCreate()
@@ -331,6 +335,9 @@ class TsudokuVpnService : VpnService() {
     }
 
     fun updateUnderlying(network: Network?) {
+        if (underlyingSet && network == lastUnderlying) return
+        lastUnderlying = network
+        underlyingSet = true
         runCatching {
             setUnderlyingNetworks(if (network != null) arrayOf(network) else null)
         }
@@ -351,7 +358,10 @@ class TsudokuVpnService : VpnService() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         b.setConfigureIntent(openIntent)
-        NetworkMonitor.current?.let { b.setUnderlyingNetworks(arrayOf(it)) }
+        val net = NetworkMonitor.current
+        if (net != null) b.setUnderlyingNetworks(arrayOf(net))
+        lastUnderlying = net
+        underlyingSet = true
 
         for (cidr in addresses) {
             val parts = cidr.split('/')
@@ -376,6 +386,8 @@ class TsudokuVpnService : VpnService() {
 
     fun stopVpn() {
         hasTun = false
+        lastUnderlying = null
+        underlyingSet = false
         if (instance === this) instance = null
         @Suppress("DEPRECATION")
         stopForeground(true)

@@ -24,12 +24,16 @@ func (a *App) connsPage(c *ui.Context, p *palette) {
 	a.v.connIdx = idx
 
 	pt, px, pb := pagePad(c)
-	narrow := compact(c)
+	stacked := compact(c) || medium(c)
+	closeW := float32(30)
+	if mobile {
+		closeW = 36
+	}
 	ui.Column(c).Fill().Padding(pt, px, pb).Children(func() {
 		pageHead(c, p, pageConns, func() {
 			sf := ui.SearchField(c, &a.v.query).Placeholder(tr("Host, IP or rule"))
-			if narrow {
-				sf.Grow(1).MinWidth(160)
+			if compact(c) {
+				sf.Grow(1).MinWidth(150)
 			} else {
 				sf.Width(220)
 			}
@@ -43,19 +47,19 @@ func (a *App) connsPage(c *ui.Context, p *palette) {
 				n += " / " + strconv.Itoa(len(s.conns))
 			}
 			label(c, n+" "+tr("open")).TextColor(p.muted).Grow(1)
-			if !narrow {
+			if !stacked {
 				label(c, tr("Route")).TextColor(p.muted).Width(72)
 				label(c, tr("Time")).TextColor(p.muted).Width(56).TextAlign(ui.End)
 				label(c, "↓").TextColor(p.muted).Width(72).TextAlign(ui.End)
 				label(c, "↑").TextColor(p.muted).Width(72).TextAlign(ui.End)
-				ui.Box(c).Width(30)
+				ui.Box(c).Width(closeW)
 			}
 		})
 		a.v.conns.Key = func(i int) any { return s.conns[idx[i]].ID }
 		a.v.conns.KeepOffset = true
 		now := time.Now()
 		ui.List(c, &a.v.conns, len(idx), func(i int) {
-			connRow(c, p, s, &s.conns[idx[i]], now, narrow)
+			connRow(c, p, s, &s.conns[idx[i]], now, stacked, closeW)
 		}).Grow(1).Children(func() {
 			if len(idx) == 0 {
 				empty(c, p, emptyConns(s.phase, q != ""))
@@ -79,9 +83,9 @@ func matches(cn *ctl.Connection, q string) bool {
 		strings.Contains(strings.ToLower(cn.Rule), q) || strings.Contains(cn.Route, q)
 }
 
-func connRow(c *ui.Context, p *palette, s *session, cn *ctl.Connection, now time.Time, narrow bool) {
-	if narrow {
-		ui.Row(c).Height(58).Padding(0, 4).Gap(10).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(p.faint).Children(func() {
+func connRow(c *ui.Context, p *palette, s *session, cn *ctl.Connection, now time.Time, stacked bool, closeW float32) {
+	if stacked {
+		ui.Row(c).Height(60).Padding(0, 4).Gap(10).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(p.faint).Children(func() {
 			ui.Column(c).Grow(1).Shrink(1).Gap(4).Children(func() {
 				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 					host := cn.Host
@@ -108,6 +112,10 @@ func connRow(c *ui.Context, p *palette, s *session, cn *ctl.Connection, now time
 	row := ui.Row(c).Height(52).Padding(0, 4).Gap(16).BorderWidth(0, 0, 1, 0).BorderColor(p.faint)
 	hot := row.Hovered()
 	row.Background(row.AnimateColor("bg", p.ink.Alpha(0.03*b2f(hot)), ui.Snappy))
+	closeOp := b2f(hot)
+	if mobile {
+		closeOp = max(0.55, closeOp)
+	}
 	row.Children(func() {
 		ui.Column(c).Grow(1).Shrink(1).Gap(3).Children(func() {
 			host := cn.Host
@@ -127,7 +135,7 @@ func connRow(c *ui.Context, p *palette, s *session, cn *ctl.Connection, now time
 			n, u := size(b)
 			ui.Text(c, n+" "+u).Font(mono).FontSize(11).Width(72).TextAlign(ui.End)
 		}
-		ui.Box(c).Width(30).Opacity(row.AnimateTo("x", b2f(hot), ui.Snappy)).Children(func() {
+		ui.Box(c).Width(closeW).Opacity(row.AnimateTo("x", closeOp, ui.Snappy)).Children(func() {
 			if iconButton(c, p, "x", tr("Close")) {
 				s.send(ctl.Command{Close: cn.ID})
 			}

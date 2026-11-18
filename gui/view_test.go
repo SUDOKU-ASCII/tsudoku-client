@@ -227,10 +227,88 @@ func TestReduceMotion(t *testing.T) {
 }
 
 func TestPhone(t *testing.T) {
-	render := func(name string, view func(*ui.Context), dark bool, bottom float32) {
-		tt := ui.NewTesterWith(view, 390, 844, ui.TesterOptions{Dark: dark})
+	oldMobile := mobile
+	mobile = true
+	defer func() { mobile = oldMobile }()
+
+	render := func(name string, view func(*ui.Context), w, h int, dark bool, top, right, bottom, left float32) *ui.Tester {
+		tt := ui.NewTesterWith(view, w, h, ui.TesterOptions{Dark: dark})
 		tt.SetScale(2)
-		tt.SetInsets(44, 0, bottom, 0)
+		tt.SetInsets(top, right, bottom, left)
+		tt.Frame()
+		tt.Advance(time.Second)
+		tt.Frame()
+		if dir := os.Getenv("SNAP"); dir != "" && name != "" {
+			f, err := os.Create(dir + "/" + name + ".png")
+			if err != nil {
+				t.Fatal(err)
+			}
+			png.Encode(f, tt.Image())
+			f.Close()
+		}
+		return tt
+	}
+	for _, pg := range []page{pageOverview, pageNodes, pageConns, pageRules, pageLogs, pageUsage, pageSettings} {
+		a := fakeApp(running)
+		a.path = "/data/user/0/io.github.sudoku-ascii.tsudoku/files/tsudoku/desktop.json"
+		a.v.page, a.v.lanIP = pg, "192.168.1.24"
+		a.st.Settings.LAN, a.st.Settings.TUN = true, true
+		a.st.Nodes[1].Config.HTTPHT.Enable = true
+		a.v.tests = map[string]*ctl.Delay{a.st.Nodes[0].ID: {MS: 48}, a.st.Nodes[1].ID: {MS: 412}, a.st.Nodes[2].ID: {Error: "timeout"}}
+		render("phone-"+pages[pg].name, a.view, 390, 844, false, 44, 0, 24, 0)
+	}
+	a := fakeApp(running)
+	a.st.Settings.TUN = true
+	render("phone-overview-dark", a.view, 390, 844, true, 44, 0, 24, 0)
+	render("phone-overview-idle", fakeApp(idle).view, 390, 844, false, 44, 0, 24, 0)
+
+	// Narrow 360dp phone & Chinese typography.
+	render("phone360-Overview", a.view, 360, 780, false, 36, 0, 20, 0)
+	aLogs := fakeApp(running)
+	aLogs.v.page = pageLogs
+	render("phone360-Logs", aLogs.view, 360, 780, false, 36, 0, 20, 0)
+	zh = true
+	azh := fakeApp(running)
+	azh.st.Settings.TUN = true
+	render("phone-zh-Overview", azh.view, 390, 844, false, 44, 0, 24, 0)
+	zh = false
+
+	// Landscape phone.
+	render("phone-landscape-Overview", a.view, 844, 390, false, 0, 32, 16, 32)
+
+	// Sheets, keyboard and QR share.
+	a.v.page = pageNodes
+	a.v.edit = newEditor(&a.st.Nodes[0])
+	render("phone-nodes-edit", a.view, 390, 844, false, 44, 0, 24, 0)
+	render("phone-nodes-keyboard", a.view, 390, 844, false, 44, 0, 300, 0)
+	a.v.edit, a.v.qr = nil, a.st.Nodes[0].ID
+	render("phone-nodes-share", a.view, 390, 844, false, 44, 0, 24, 0)
+
+	// Tap-to-pin on Usage chart.
+	au := fakeApp(running)
+	au.v.page = pageUsage
+	tt := render("", au.view, 390, 844, false, 44, 0, 24, 0)
+	tt.ClickAt(200, 560)
+	tt.Frame()
+	if !au.v.usagePinned {
+		t.Fatal("tapping usage chart on phone did not pin a bar")
+	}
+	if dir := os.Getenv("SNAP"); dir != "" {
+		f, _ := os.Create(dir + "/phone-usage-pinned.png")
+		png.Encode(f, tt.Image())
+		f.Close()
+	}
+}
+
+func TestTablet(t *testing.T) {
+	oldMobile := mobile
+	mobile = true
+	defer func() { mobile = oldMobile }()
+
+	render := func(name string, view func(*ui.Context), w, h int, dark bool) {
+		tt := ui.NewTesterWith(view, w, h, ui.TesterOptions{Dark: dark})
+		tt.SetScale(2)
+		tt.SetInsets(28, 0, 20, 0)
 		tt.Frame()
 		tt.Advance(time.Second)
 		tt.Frame()
@@ -243,19 +321,48 @@ func TestPhone(t *testing.T) {
 			f.Close()
 		}
 	}
+
+	// Portrait tablet (768×1024).
 	for _, pg := range []page{pageOverview, pageNodes, pageConns, pageRules, pageLogs, pageUsage, pageSettings} {
 		a := fakeApp(running)
 		a.path = "/data/user/0/io.github.sudoku-ascii.tsudoku/files/tsudoku/desktop.json"
 		a.v.page, a.v.lanIP = pg, "192.168.1.24"
 		a.st.Settings.LAN, a.st.Settings.TUN = true, true
-		render("phone-"+pages[pg].name, a.view, false, 24)
+		a.st.Nodes[1].Config.HTTPHT.Enable = true
+		a.st.Nodes[2].Config.UDP = "off"
+		a.v.tests = map[string]*ctl.Delay{a.st.Nodes[0].ID: {MS: 48}, a.st.Nodes[1].ID: {MS: 412}, a.st.Nodes[2].ID: {Error: "timeout"}}
+		render("tablet-portrait-"+pages[pg].name, a.view, 768, 1024, false)
 	}
 	a := fakeApp(running)
-	render("phone-overview-dark", a.view, true, 24)
+	a.st.Settings.TUN = true
+	render("tablet-portrait-Overview-dark", a.view, 768, 1024, true)
 	a.v.page = pageNodes
 	a.v.edit = newEditor(&a.st.Nodes[0])
-	render("phone-nodes-edit", a.view, false, 24)
-	render("phone-nodes-keyboard", a.view, false, 300)
-	a.v.edit, a.v.qr = nil, a.st.Nodes[0].ID
-	render("phone-nodes-share", a.view, false, 24)
+	render("tablet-portrait-nodes-edit", a.view, 768, 1024, false)
+
+	// Landscape tablet (1180×820).
+	for _, pg := range []page{pageOverview, pageNodes, pageRules, pageSettings} {
+		al := fakeApp(running)
+		al.path = "/data/user/0/io.github.sudoku-ascii.tsudoku/files/tsudoku/desktop.json"
+		al.v.page, al.v.lanIP = pg, "192.168.1.24"
+		al.st.Settings.LAN, al.st.Settings.TUN = true, true
+		al.st.Nodes[1].Config.HTTPHT.Enable = true
+		al.v.tests = map[string]*ctl.Delay{al.st.Nodes[0].ID: {MS: 48}, al.st.Nodes[1].ID: {MS: 412}}
+		render("tablet-landscape-"+pages[pg].name, al.view, 1180, 820, false)
+	}
+	alDark := fakeApp(running)
+	alDark.st.Settings.TUN = true
+	render("tablet-landscape-Overview-dark", alDark.view, 1180, 820, true)
+
+	// ReduceMotion check on phone and tablet: zero idle frame requests!
+	for _, sz := range [][2]int{{390, 844}, {768, 1024}} {
+		ar := fakeApp(running)
+		ar.st.Settings.TUN = true
+		tt := ui.NewTesterWith(ar.view, sz[0], sz[1], ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+		tt.SetInsets(28, 0, 20, 0)
+		tt.Frame()
+		if tt.FramePending() {
+			t.Errorf("%dx%d: asks for idle frames under ReduceMotion", sz[0], sz[1])
+		}
+	}
 }

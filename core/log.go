@@ -3,6 +3,7 @@ package core
 import (
 	"fmt"
 	"os"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -10,10 +11,18 @@ import (
 )
 
 // The core's own lines join tsudoku's on their way to the client, or
-// before it is connected, standard error.
+// before it is connected, standard error. While quiet, lines are held in
+// memory so background traffic wakes neither the control socket nor the
+// client's UI thread.
 var (
-	logTo   atomic.Pointer[ctl.Conn]
-	logWant atomic.Int32 // the level sent, as tsudoku's: 0 error … 3 debug
+	logTo    atomic.Pointer[ctl.Conn]
+	logWant  atomic.Int32 // the level sent, as tsudoku's: 0 error … 3 debug
+	logQuiet atomic.Bool
+
+	heldMu   sync.Mutex
+	heldBuf  [2000]ctl.Log
+	heldHead int
+	heldN    int
 )
 
 var levelNames = [...]string{"error", "warning", "info", "debug"}
@@ -30,6 +39,33 @@ func levelName(l string) string {
 	return ""
 }
 
+func resetLogState(c *ctl.Conn) {
+	heldMu.Lock()
+	logQuiet.Store(false)
+	heldHead, heldN = 0, 0
+	heldMu.Unlock()
+	logWant.Store(lInfo)
+	logTo.Store(c)
+}
+
+func setLogQuiet(q bool, c *ctl.Conn) {
+	var batch []ctl.Log
+	heldMu.Lock()
+	logQuiet.Store(q)
+	if !q && heldN > 0 {
+		batch = make([]ctl.Log, heldN)
+		start := (heldHead - heldN + len(heldBuf)) % len(heldBuf)
+		for i := range heldN {
+			batch[i] = heldBuf[(start+i)%len(heldBuf)]
+		}
+		heldHead, heldN = 0, 0
+	}
+	heldMu.Unlock()
+	if len(batch) > 0 && c != nil {
+		c.Send(ctl.Event{Logs: batch})
+	}
+}
+
 // tell sends ev to the client, if connected.
 func tell(ev ctl.Event) {
 	if c := logTo.Load(); c != nil {
@@ -41,9 +77,20 @@ func logf(level int32, format string, a ...any) {
 	if level > logWant.Load() {
 		return
 	}
-	l := &ctl.Log{Time: time.Now(), Level: levelNames[level], Message: fmt.Sprintf(format, a...)}
+	l := ctl.Log{Time: time.Now(), Level: levelNames[level], Message: fmt.Sprintf(format, a...)}
 	if c := logTo.Load(); c != nil {
-		c.Send(ctl.Event{Log: l})
+		if logQuiet.Load() {
+			heldMu.Lock()
+			if logQuiet.Load() {
+				heldBuf[heldHead] = l
+				heldHead = (heldHead + 1) % len(heldBuf)
+				heldN = min(heldN+1, len(heldBuf))
+				heldMu.Unlock()
+				return
+			}
+			heldMu.Unlock()
+		}
+		c.Send(ctl.Event{Log: &l})
 		return
 	}
 	fmt.Fprintf(os.Stderr, "%s  %-7s  %s\n", l.Time.Format(time.DateTime), l.Level, l.Message)

@@ -4,10 +4,16 @@ import (
 	"embed"
 	"io/fs"
 	"path"
+	"runtime"
 	"strings"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
+
+// mobile reports whether the interface runs on a touch device (Android),
+// where controls size for fingers and never hide behind pointer hover.
+var mobile = runtime.GOOS == "android"
 
 // The look is a printed page: ink on paper, set in a sans for what is read
 // and a serif for what is shown, and one color, vermilion, for what is
@@ -154,11 +160,18 @@ type marker struct{ of any }
 func choice(c *ui.Context, p *palette, key any, sel int, labels ...string) (int, bool) {
 	changed := false
 	c = c.Key(key)
-	ui.Row(c).Gap(18).Children(func() {
+	gap := float32(18)
+	if compact(c) {
+		gap = 15
+	}
+	ui.Row(c).Gap(gap).Children(func() {
 		for i, l := range labels {
 			it := ui.Column(c.Key(i)).Gap(5).Cursor(ui.CursorPointer).Focusable().Label(l)
+			if mobile {
+				it.Padding(3, 2)
+			}
 			ink := p.muted
-			if i == sel || it.Hovered() {
+			if i == sel || it.Hovered() || it.Pressed() {
 				ink = p.ink
 			}
 			ink = it.AnimateColor("ink", ink, ui.Snappy)
@@ -173,6 +186,7 @@ func choice(c *ui.Context, p *palette, key any, sel int, labels ...string) (int,
 			})
 			if it.Clicked() && i != sel {
 				sel, changed = i, true
+				mygo.Haptics.Selection()
 			}
 		}
 	})

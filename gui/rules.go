@@ -18,7 +18,7 @@ func (a *App) rulesPage(c *ui.Context, p *palette) {
 	if !v.rulesDirty {
 		v.rules = strings.Join(a.st.Settings.Rules, "\n")
 	}
-	narrow := compact(c)
+	stacked := compact(c) || medium(c)
 	lists := func() {
 		if len(s.lists) == 0 {
 			msg := tr("Connect, and the lists in use show here.")
@@ -28,7 +28,7 @@ func (a *App) rulesPage(c *ui.Context, p *palette) {
 			slant(ui.Text(c, msg).Font(serif)).FontSize(22).TextColor(p.muted).Padding(32, 0)
 		}
 		for i := range s.lists {
-			listRow(c.Key(i), p, s, &s.lists[i], narrow)
+			listRow(c.Key(i), p, s, &s.lists[i], stacked || mobile)
 		}
 	}
 	editor := func() {
@@ -37,7 +37,7 @@ func (a *App) rulesPage(c *ui.Context, p *palette) {
 			FontSize(12).LineHeight(1.45).TextColor(p.muted)
 		ta := ui.TextArea(c, &v.rules).Font(mono).FontSize(11.5).Placeholder("+.example.com\n_DOMAIN-SUFFIX,github.com\n!DOMAIN-KEYWORD,telemetry").
 			Label(tr("Your rules"))
-		if narrow {
+		if stacked {
 			ta.Lines(5, 10)
 		} else {
 			ta.Grow(1)
@@ -69,33 +69,41 @@ func (a *App) rulesPage(c *ui.Context, p *palette) {
 			}
 		})
 	}
-	if narrow {
+	pt, px, pb := pagePad(c)
+	if stacked {
 		ui.Scroll(c).Fill().Children(func() {
-			ui.Column(c).Padding(20, 20, 24).Children(func() {
+			ui.Column(c).Padding(pt, px, max(pb, 24)).Children(func() {
 				pageHead(c, p, pageRules, nil)
 				ui.Column(c).Children(lists)
-				ui.Column(c).Padding(24, 0, 0).Gap(14).Children(editor)
+				ui.Column(c).Padding(28, 0, 0).Gap(14).Children(editor)
 			})
 		})
 		return
 	}
 	ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
-		ui.Column(c).Grow(1).Basis(0).Padding(56, 40, 24, 48).Children(func() {
+		ui.Column(c).Grow(1).Basis(0).Padding(pt, 40, pb, px).Children(func() {
 			pageHead(c, p, pageRules, nil)
 			ui.Scroll(c).Grow(1).Children(func() {
 				ui.Column(c).Children(lists)
 			})
 		})
-		ui.Column(c).Width(320).Padding(56, 32, 24).Gap(14).BorderWidth(0, 0, 0, 1).BorderColor(p.rule).Children(editor)
+		ui.Column(c).Width(320).Padding(pt, 32, pb).Gap(14).BorderWidth(0, 0, 0, 1).BorderColor(p.rule).Children(editor)
 	})
 }
 
-func listRow(c *ui.Context, p *palette, s *session, l *ctl.List, narrow bool) {
-	row := ui.Row(c).Padding(14, 4).Gap(16).BorderWidth(0, 0, 1, 0).BorderColor(p.rule)
+func listRow(c *ui.Context, p *palette, s *session, l *ctl.List, showAction bool) {
+	row := ui.Row(c).Padding(14, 4).Gap(16).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(p.rule)
 	if !l.Heeded {
 		row.Opacity(0.45)
 	}
-	hot := row.Hovered() || narrow
+	op := b2f(row.Hovered())
+	if showAction {
+		op = max(0.7, op)
+	}
+	btnW := float32(30)
+	if mobile {
+		btnW = 36
+	}
 	row.Children(func() {
 		ui.Column(c).Grow(1).Shrink(1).Gap(4).Children(func() {
 			ui.Text(c, l.Name).FontSize(13).FontWeight(500).SingleLine()
@@ -109,7 +117,7 @@ func listRow(c *ui.Context, p *palette, s *session, l *ctl.List, narrow bool) {
 			ui.Text(c, meta).Font(mono).FontSize(10).TextColor(p.muted).SingleLine()
 		})
 		ui.Box(c).Width(72).Children(func() { routeChip(c, p, l.Route) })
-		ui.Box(c).Width(30).Opacity(row.AnimateTo("r", b2f(hot && l.URL != ""), ui.Snappy)).Children(func() {
+		ui.Box(c).Width(btnW).Opacity(row.AnimateTo("r", op*b2f(l.URL != ""), ui.Snappy)).Children(func() {
 			if l.URL != "" && iconButton(c, p, "refresh-cw", tr("Download again")) {
 				s.send(ctl.Command{Refresh: l.Name})
 			}

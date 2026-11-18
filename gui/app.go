@@ -26,12 +26,14 @@ type App struct {
 	usage *usage
 	la    *launch.Launcher
 
-	win      *mygo.Window
-	panel    *mygo.Window // the tray's, while it shows
-	tray     *mygo.Tray   // nil where the system has none
-	awake    func()       // ends the activity that keeps App Nap off, while the window is hidden
-	quitting bool
-	again    bool // the settings changed while a core started: restart it once ready
+	win        *mygo.Window
+	panel      *mygo.Window // the tray's, while it shows
+	tray       *mygo.Tray   // nil where the system has none
+	awake      func()       // ends the activity that keeps App Nap off, while the window is hidden
+	usageTimer *time.Timer  // coalesces writes of usage.json while traffic flows
+	suspended  bool         // the screen is off or the app is in the background
+	quitting   bool
+	again      bool // the settings changed while a core started: restart it once ready
 
 	io     chan func() // file writes, in order, off the main thread
 	ioDone chan struct{}
@@ -127,14 +129,19 @@ func (a *App) ready() error {
 		a.v.page = pageNodes
 		a.show()
 	})
-	mygo.Power.OnSuspend(func() { a.saveUsage() })
+	mygo.Power.OnSuspend(func() {
+		a.suspended = true
+		a.syncQuiet()
+		a.saveUsage()
+	})
+	mygo.Power.OnResume(func() {
+		a.suspended = false
+		a.syncQuiet()
+		a.poll()
+		a.win.Invalidate()
+	})
 	vpn.OnRevoke(func() { a.post(func() { a.ses.stop() }) })
 
-	go func() {
-		for range time.Tick(time.Minute) {
-			a.post(a.saveUsage)
-		}
-	}()
 	if sysErr != nil {
 		a.toast(tr("Could not restore the system's network settings: ") + sysErr.Error())
 	}
@@ -190,10 +197,41 @@ func (a *App) save() {
 	a.write(a.path, b)
 }
 
+func (a *App) armUsageSave() {
+	if a.usageTimer != nil || a.quitting {
+		return
+	}
+	a.usageTimer = time.AfterFunc(time.Minute, func() {
+		mygo.RunOnMain(a.saveUsage)
+	})
+}
+
 func (a *App) saveUsage() {
+	if a.usageTimer != nil {
+		a.usageTimer.Stop()
+		a.usageTimer = nil
+	}
 	if b := a.usage.encode(); b != nil {
 		a.write(a.usage.path, b)
 	}
+}
+
+// watching reports whether any part of the interface shows live figures.
+func (a *App) watching() bool {
+	if a.suspended {
+		return false
+	}
+	if a.win != nil && a.win.IsVisible() {
+		return true
+	}
+	if a.panel != nil {
+		return true
+	}
+	return a.tray != nil && a.st.Settings.Speed && runtime.GOOS == "darwin"
+}
+
+func (a *App) syncQuiet() {
+	a.ses.setQuiet(!a.watching())
 }
 
 // The window comes and goes; the tray stays. On macOS the app is in the
@@ -211,6 +249,8 @@ func (a *App) show() {
 	}
 	a.win.Show()
 	a.win.Focus()
+	a.syncQuiet()
+	a.poll()
 }
 
 func (a *App) hide() {
@@ -221,6 +261,7 @@ func (a *App) hide() {
 	if a.awake == nil {
 		a.awake = mygo.Power.KeepRunning("In the menu bar")
 	}
+	a.syncQuiet()
 }
 
 // Connecting.
@@ -353,6 +394,7 @@ func (a *App) started() {
 		a.probe()
 	}
 	a.syncTray()
+	a.syncQuiet()
 }
 
 func (a *App) stopped() {
@@ -362,11 +404,13 @@ func (a *App) stopped() {
 
 // tick is a second of traffic.
 func (a *App) tick() {
-	if a.v.page == pageOverview && a.win.IsVisible() {
-		a.v.puzzle.step()
-	}
-	if a.v.page == pageConns && a.win.IsVisible() {
-		a.ses.send(ctl.Command{Conns: true})
+	if !a.suspended && a.win != nil && a.win.IsVisible() {
+		if a.v.page == pageOverview {
+			a.v.puzzle.step()
+		}
+		if a.v.page == pageConns {
+			a.ses.send(ctl.Command{Conns: true})
+		}
 	}
 	if a.tray != nil && a.st.Settings.Speed && runtime.GOOS == "darwin" {
 		a.tray.SetTitle(speedTitle(a.ses.rate.last(0)))

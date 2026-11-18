@@ -31,11 +31,13 @@ func tr(s string) string {
 
 func setTheme(t string) {
 	src := mygo.ThemeSystem
+	bar := mygo.BarStyleAuto
 	switch t {
 	case "light":
-		src = mygo.ThemeLight
+		src, bar = mygo.ThemeLight, mygo.BarStyleDark
 	case "dark":
-		src = mygo.ThemeDark
+		src, bar = mygo.ThemeDark, mygo.BarStyleLight
 	}
 	mygo.Theme.SetSource(src)
+	mygo.SystemBars.SetStyle(bar)
 }

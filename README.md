@@ -104,9 +104,10 @@ and an NDK.
 A tag `v*` that matches the version in `mygo.json` builds every platform
 in GitHub Actions into a draft release, with SHA-256 sums. The workflows
 read the private tsudoku module with the secret `TSUDOKU_TOKEN`, a token
-that can read its contents; if `ANDROID_KEYSTORE` (base64),
-`ANDROID_KEY_ALIAS`, `ANDROID_KEYSTORE_PASSWORD` and
-`ANDROID_KEY_PASSWORD` are set, the `.apk` is signed with that upload key.
+that can read its contents; if `ANDROID_KEYSTORE` (base64) and
+`ANDROID_KEYSTORE_PASSWORD` (and optionally `ANDROID_KEY_ALIAS`, default
+`tsudoku`, and `ANDROID_KEY_PASSWORD`) are set, the `.apk` is signed with
+that upload key.
 
 ## License
 

@@ -97,7 +97,12 @@ func (a *App) settingsPage(c *ui.Context, p *palette) {
 			})
 		})
 		if dirty {
-			ui.Row(c.Key("apply")).Padding(14, px).Gap(10).AlignItems(ui.Center).
+			_, _, bot, _ := c.SafeArea()
+			botPad := float32(14)
+			if mobile && !compact(c) {
+				botPad = max(14, bot+8)
+			}
+			ui.Row(c.Key("apply")).Padding(14, px, botPad, px).Gap(10).AlignItems(ui.Center).
 				Background(p.paper).BorderWidth(1, 0, 0, 0).BorderColor(p.rule).
 				Transition(ui.ElementTransition{Animation: &ui.Smooth, Enter: &ui.Motion{Y: 24, Opacity: 0}, Exit: &ui.Motion{Y: 24, Opacity: 0}}).
 				Children(func() {
@@ -131,7 +136,7 @@ func (a *App) general(c *ui.Context, p *palette, s *profile.Settings) {
 				a.save()
 			}
 		})
-		if runtime.GOOS != "android" {
+		if !mobile {
 			row(c, p, tr("Open at login"), "", func() {
 				on := s.Login
 				if ui.Switch(c, &on).Label(tr("Open at login")).Changed() {
@@ -139,7 +144,7 @@ func (a *App) general(c *ui.Context, p *palette, s *profile.Settings) {
 				}
 			})
 		}
-		if runtime.GOOS == "darwin" {
+		if runtime.GOOS == "darwin" && !mobile {
 			row(c, p, tr("Speed in the menu bar"), "", func() {
 				on := s.Speed
 				if ui.Switch(c, &on).Label(tr("Speed in the menu bar")).Changed() {
@@ -170,7 +175,7 @@ func (a *App) proxyPrefs(c *ui.Context, p *palette, s *profile.Settings, d *pref
 				a.restart()
 			}
 		})
-		if runtime.GOOS != "android" {
+		if !mobile {
 			row(c, p, tr("System proxy"), "", func() {
 				on := s.Proxy
 				if ui.Switch(c, &on).Label(tr("System proxy")).Changed() {
@@ -242,7 +247,7 @@ func (a *App) apiPrefs(c *ui.Context, p *palette, s *profile.Settings, d *prefs)
 				}
 			})
 		})
-		if runtime.GOOS != "android" {
+		if !mobile {
 			row(c, p, tr("Dashboard"), "", func() {
 				slot(c, func() {
 					underline(c, p, &d.folder).Font(mono).Grow(1).Shrink(1).Placeholder(tr("None")).Label(tr("Dashboard")).SingleLine()
@@ -285,7 +290,7 @@ func (a *App) about(c *ui.Context, p *palette) {
 		}
 		row(c, p, "tsudoku "+version, "", nil)
 		var openDir func()
-		if runtime.GOOS != "android" {
+		if !mobile {
 			openDir = func() {
 				if ui.Button(c, tr("Show")).Clicked() {
 					mygo.Shell.ShowItemInFolder(a.path)
@@ -307,9 +312,9 @@ func (a *App) chooseFolder(d *prefs) {
 }
 
 // part is a section of the settings: its number and name to the left, its
-// rows to the right; stacked on a phone.
+// rows to the right; stacked on a phone or an upright tablet.
 func part(c *ui.Context, p *palette, n, title string, rows func()) {
-	if compact(c) {
+	if compact(c) || medium(c) {
 		ui.Column(c.Key(n)).Padding(22, 0, 4).Gap(6).Children(func() {
 			ui.Row(c).Gap(8).AlignItems(ui.Baseline).Children(func() {
 				ui.Text(c, n).Font(mono).FontSize(10).TextColor(p.accent)

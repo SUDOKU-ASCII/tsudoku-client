@@ -44,6 +44,7 @@ type Command struct {
 	Respawn string `json:"respawn,omitempty"`
 	Mode    string `json:"mode,omitempty"`    // pac, global or direct
 	Log     string `json:"log,omitempty"`     // the level sent: error, warn, info or debug
+	Quiet   *bool  `json:"quiet,omitempty"`   // hold 1 Hz traffic and logs while no window watches
 	Conns   bool   `json:"conns,omitempty"`   // ask for the connections
 	Close   string `json:"close,omitempty"`   // close the connection of that ID, or "*" all
 	Delay   string `json:"delay,omitempty"`   // test the node with this URL
@@ -52,10 +53,11 @@ type Command struct {
 	Refresh string `json:"refresh,omitempty"` // download the list of that name again
 }
 
-// Event is what the core reports. Traffic comes every second.
+// Event is what the core reports. Traffic comes every second while watched.
 type Event struct {
 	Ready    *Ready       `json:"ready,omitempty"`
 	Log      *Log         `json:"log,omitempty"`
+	Logs     []Log        `json:"logs,omitempty"` // held while quiet, sent together on waking
 	Traffic  *Traffic     `json:"traffic,omitempty"`
 	Conns    []Connection `json:"conns,omitzero"` // never nil when sent
 	Delay    *Delay       `json:"delay,omitempty"`
