@@ -436,6 +436,13 @@ func (a *App) sheet(c *ui.Context, p *palette) {
 	open := e != nil
 	narrow := compact(c)
 	ui.DialogBase(c, &open, func(backdrop, panel ui.Element) {
+		if panel.OverlayShortcut(0, ui.KeyBack) { // Android's back, as Cancel
+			if e.deleting {
+				e.deleting = false
+			} else {
+				open = false
+			}
+		}
 		backdrop.Background(ui.RGBA(10, 10, 9, 0.24)).AlignItems(ui.End).Justify(ui.Start)
 		if narrow {
 			panel.FillWidth().FillHeight().Background(p.paper)
@@ -576,6 +583,9 @@ func (a *App) share(c *ui.Context, p *palette) {
 		pw = max(w-32, 260)
 	}
 	ui.DialogBase(c, &open, func(backdrop, panel ui.Element) {
+		if panel.OverlayShortcut(0, ui.KeyBack) { // Android's back, as Close
+			open = false
+		}
 		backdrop.Background(ui.RGBA(10, 10, 9, 0.32))
 		panel.Width(pw).Padding(28).Gap(16).Background(p.paper).Border(1, p.rule).Radius(10).
 			Shadow(0, 24, 64, 0, ui.RGBA(0, 0, 0, 0.22)).

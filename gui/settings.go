@@ -464,6 +464,9 @@ func (a *App) appsSheet(c *ui.Context, p *palette) {
 	open := pk != nil
 	narrow := compact(c)
 	ui.DialogBase(c, &open, func(backdrop, panel ui.Element) {
+		if panel.OverlayShortcut(0, ui.KeyBack) { // Android's back, as Close
+			open = false
+		}
 		backdrop.Background(ui.RGBA(10, 10, 9, 0.24)).AlignItems(ui.End).Justify(ui.Start)
 		if narrow {
 			panel.FillWidth().FillHeight().Background(p.paper)

@@ -10,7 +10,6 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
-	touch "github.com/egoist/mygo/ui/mobile"
 )
 
 // The phone's interface is four tabs, numbered as the desktop's rail is:
@@ -342,7 +341,7 @@ func (a *App) phoneNodes(c *ui.Context, p *palette) {
 	})
 	a.sheet(c, p)
 	a.share(c, p)
-	a.nodeMenu(c)
+	a.nodeMenu(c, p)
 }
 
 // count is n as a note: two digits at least.
@@ -429,23 +428,56 @@ func (a *App) phoneNodeRow(c *ui.Context, p *palette, n *profile.Node, i int, on
 	return row
 }
 
-// nodeMenu is what else a node does, in a sheet from the foot.
-func (a *App) nodeMenu(c *ui.Context) {
+// nodeMenu is what else a node does, in a sheet from the foot: the node's
+// name over the actions, a rule between them. Back, a tap outside or Cancel
+// closes it.
+func (a *App) nodeMenu(c *ui.Context, p *palette) {
 	n := a.st.Node(a.v.menuID)
 	if n == nil {
 		a.v.menuOpen = false
 		return
 	}
-	touch.ActionSheet(c, &a.v.menuOpen, touch.ActionSheetOptions{Title: n.Name, Cancel: tr("Cancel")},
-		touch.Action{Label: tr("Test the latency"), OnTap: func() { a.test(n.ID) }},
-		touch.Action{Label: tr("Share"), OnTap: func() { a.v.qr = n.ID }},
-		touch.Action{Label: tr("Edit"), OnTap: func() { a.v.edit = newEditor(n) }},
-		touch.Action{Label: tr("Delete"), Destructive: true, OnTap: func() {
-			e := newEditor(n)
-			e.deleting = true // the editor asks once more
-			a.v.edit = e
-		}},
-	)
+	_, _, bottom, _ := c.SafeArea()
+	open := a.v.menuOpen
+	ui.DialogBase(c, &open, func(backdrop, panel ui.Element) {
+		if panel.OverlayShortcut(0, ui.KeyBack) {
+			open = false
+		}
+		backdrop.Background(ui.RGBA(10, 10, 9, 0.32)).AlignItems(ui.Stretch).Justify(ui.End)
+		panel.FillWidth().Padding(8, 24, bottom+8).Background(p.paper).Radius(18, 18, 0, 0).
+			Transition(ui.ElementTransition{Animation: &ui.Snappy, Enter: &ui.Motion{Y: 280}, Exit: &ui.Motion{Y: 280}})
+		ui.Box(c).Size(36, 4).Radius(2).Background(p.rule).AlignSelf(ui.Center).Margin(0, 0, 18, 0)
+		label(c, tr("Node")).TextColor(p.muted)
+		display(c, n.Name, 34).SingleLine().Margin(8, 0, 16, 0)
+		ui.Column(c).FillWidth().Dividers(1, p.faint).BorderWidth(1, 0, 0, 0).BorderColor(p.rule).Children(func() {
+			item := func(name, ic string, col ui.Color, do func()) {
+				r := ui.Row(c.Key(name)).FillWidth().Height(56).Gap(14).AlignItems(ui.Center).Margin(0, -24).Padding(0, 24).
+					Focusable().Role(ui.RoleButton).Label(name)
+				if r.Pressed() {
+					r.Background(p.ink.Alpha(0.05))
+				}
+				r.Children(func() {
+					ui.Icon(c, icon[ic]).FontSize(18).TextColor(col)
+					ui.Text(c, name).FontSize(16).TextColor(col)
+				})
+				if r.Clicked() {
+					mygo.Haptics.Selection()
+					open = false
+					do()
+				}
+			}
+			item(tr("Test the latency"), "zap", p.ink, func() { a.test(n.ID) })
+			item(tr("Share"), "qr-code", p.ink, func() { a.v.qr = n.ID })
+			item(tr("Edit"), "pencil", p.ink, func() { a.v.edit = newEditor(n) })
+			item(tr("Delete"), "trash", p.danger, func() {
+				e := newEditor(n)
+				e.deleting = true // the editor asks once more
+				a.v.edit = e
+			})
+			item(tr("Cancel"), "x", p.muted, func() {})
+		})
+	})
+	a.v.menuOpen = open
 }
 
 // Activity.
