@@ -5,7 +5,6 @@ package core
 import (
 	"net"
 	"net/netip"
-	"syscall"
 
 	"github.com/sagernet/sing-tun"
 	"github.com/sagernet/sing/common/control"
@@ -14,8 +13,8 @@ import (
 	"github.com/SUDOKU-ASCII/tsudoku/doh"
 )
 
-// physical is the network under Android's VpnService: outbound sockets call
-// VpnService.protect so they bypass the tunnel without netlink or root.
+// physical is the network under Android's VpnService, which leaves the
+// app's own sockets out of the TUN.
 type physical struct {
 	finder control.InterfaceFinder
 	dialer net.Dialer
@@ -23,18 +22,7 @@ type physical struct {
 }
 
 func newPhysical() (*physical, error) {
-	p := &physical{finder: control.NewDefaultInterfaceFinder()}
-	p.dialer = net.Dialer{
-		KeepAlive: doh.KeepAlive,
-		Control: func(_, _ string, c syscall.RawConn) error {
-			var perr error
-			if err := c.Control(func(fd uintptr) { perr = vpn.Protect(int(fd)) }); err != nil {
-				return err
-			}
-			return perr
-		},
-	}
-	return p, nil
+	return &physical{finder: control.NewDefaultInterfaceFinder(), dialer: net.Dialer{KeepAlive: doh.KeepAlive}}, nil
 }
 
 // prepareTUN establishes the TUN through Android's VpnService and gives its

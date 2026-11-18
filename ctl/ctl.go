@@ -182,6 +182,7 @@ type Listener struct {
 	ln      net.Listener
 	mu      sync.Mutex
 	waiting map[string]chan *Conn
+	early   map[string]*Conn // came before their Accept, kept a while
 }
 
 func Listen() (*Listener, error) {
@@ -189,7 +190,7 @@ func Listen() (*Listener, error) {
 	if err != nil {
 		return nil, err
 	}
-	l := &Listener{ln: ln, waiting: map[string]chan *Conn{}}
+	l := &Listener{ln: ln, waiting: map[string]chan *Conn{}, early: map[string]*Conn{}}
 	go l.serve()
 	return l, nil
 }
@@ -211,8 +212,7 @@ func (l *Listener) serve() {
 			line, err := r.ReadSlice('\n')
 			if err == nil {
 				c.SetReadDeadline(time.Time{})
-				if w := l.take(line[:len(line)-1]); w != nil {
-					w <- newConn(c, r)
+				if l.give(string(line[:len(line)-1]), newConn(c, r)) {
 					return
 				}
 			}
@@ -221,17 +221,34 @@ func (l *Listener) serve() {
 	}
 }
 
-// take removes and returns the wait for token, if any.
-func (l *Listener) take(token []byte) chan *Conn {
+// give hands c to the Accept waiting for token, or, a well-formed token
+// with none waiting yet, keeps it for one to come within 5 seconds.
+func (l *Listener) give(token string, c *Conn) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	for t, w := range l.waiting {
-		if subtle.ConstantTimeCompare(token, []byte(t)) == 1 {
+		if subtle.ConstantTimeCompare([]byte(token), []byte(t)) == 1 {
 			delete(l.waiting, t)
-			return w
+			w <- c
+			return true
 		}
 	}
-	return nil
+	if len(token) != 48 || len(l.early) >= 8 {
+		return false
+	}
+	if old := l.early[token]; old != nil {
+		old.Close()
+	}
+	l.early[token] = c
+	time.AfterFunc(5*time.Second, func() {
+		l.mu.Lock()
+		if l.early[token] == c {
+			delete(l.early, token)
+			c.Close()
+		}
+		l.mu.Unlock()
+	})
+	return true
 }
 
 func (l *Listener) Addr() string { return l.ln.Addr().String() }
@@ -256,6 +273,13 @@ var ErrTimeout = errors.New("ctl: the core did not start")
 func (l *Listener) Accept(token string, deadline time.Time, abort <-chan struct{}) (*Conn, error) {
 	w := make(chan *Conn, 1)
 	l.mu.Lock()
+	for t, c := range l.early {
+		if subtle.ConstantTimeCompare([]byte(token), []byte(t)) == 1 {
+			delete(l.early, t)
+			l.mu.Unlock()
+			return c, nil
+		}
+	}
 	l.waiting[token] = w
 	l.mu.Unlock()
 	t := time.NewTimer(time.Until(deadline))

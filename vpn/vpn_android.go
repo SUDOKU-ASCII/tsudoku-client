@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/netip"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -37,7 +38,7 @@ func initState() {
 		plugin.On("network", func(data []byte) {
 			applySnapshot(data)
 			cbMu.Lock()
-			list := append([]*func() nil, netCBs...)
+			list := slices.Clone(netCBs)
 			cbMu.Unlock()
 			for _, fn := range list {
 				(*fn)()
@@ -45,7 +46,7 @@ func initState() {
 		})
 		plugin.On("revoked", func([]byte) {
 			cbMu.Lock()
-			list := append([]*func() nil, revCBs...)
+			list := slices.Clone(revCBs)
 			cbMu.Unlock()
 			for _, fn := range list {
 				(*fn)()
@@ -143,13 +144,6 @@ func Open(opts Options) (int, error) {
 		return 0, err
 	}
 	return res.FD, nil
-}
-
-// Protect marks fd so its traffic bypasses the active VPN tunnel.
-func Protect(fd int) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	return plugin.Call(ctx, "protect", map[string]int{"fd": fd}, nil)
 }
 
 // DNSServers returns the active physical network's DNS servers.

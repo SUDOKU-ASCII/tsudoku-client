@@ -120,20 +120,10 @@ func Serve(control, token string) error {
 		logTo.CompareAndSwap(c, nil)
 		setLogQuiet(false, nil)
 	}()
-	e, err := start(&st)
+	e, err := begin(c, &st)
 	if err != nil {
-		c.Send(ctl.Event{Fatal: err.Error()})
 		return err
 	}
-	ready := &ctl.Ready{TUN: e.tunName}
-	if e.tunName != "" {
-		ready.DNS = tunDNS.String()
-	}
-	if e.apiLn != nil {
-		ready.API = e.apiLn.Addr().String()
-	}
-	c.Send(ctl.Event{Ready: ready})
-	go e.report(c)
 	next = e.serve(c)
 	e.stop()
 	if next != "" {
@@ -169,20 +159,10 @@ func Run(control, tokenFile string) error {
 		tests(c, st.Tests)
 		return nil
 	}
-	e, err := start(&st)
+	e, err := begin(c, &st)
 	if err != nil {
-		c.Send(ctl.Event{Fatal: err.Error()})
 		return err
 	}
-	ready := &ctl.Ready{TUN: e.tunName}
-	if e.tunName != "" {
-		ready.DNS = tunDNS.String()
-	}
-	if e.apiLn != nil {
-		ready.API = e.apiLn.Addr().String()
-	}
-	c.Send(ctl.Event{Ready: ready})
-	go e.report(c)
 	next := e.serve(c)
 	if next == "" && st.System != "" {
 		// A client that closes us puts the system's settings back first,
@@ -198,6 +178,25 @@ func Run(control, tokenFile string) error {
 		return spawn(control, tokenFile, next)
 	}
 	return nil
+}
+
+// begin starts st's client and tells c it is ready, or why not.
+func begin(c *ctl.Conn, st *ctl.Start) (*engine, error) {
+	e, err := start(st)
+	if err != nil {
+		c.Send(ctl.Event{Fatal: err.Error()})
+		return nil, err
+	}
+	ready := &ctl.Ready{TUN: e.tunName}
+	if e.tunName != "" {
+		ready.DNS = tunDNS.String()
+	}
+	if e.apiLn != nil {
+		ready.API = e.apiLn.Addr().String()
+	}
+	c.Send(ctl.Event{Ready: ready})
+	go e.report(c)
+	return e, nil
 }
 
 // start runs st's client.
@@ -347,21 +346,7 @@ func start(st *ctl.Start) (e *engine, err error) {
 		return &http.Client{Transport: &http.Transport{DialContext: dial, ForceAttemptHTTP2: true,
 			TLSHandshakeTimeout: 10 * time.Second, IdleConnTimeout: time.Minute}}
 	}
-	directDial := e.dns.Dial
-	if e.phys != nil {
-		directDial = func(ctx context.Context, network, address string) (net.Conn, error) {
-			host, port, err := net.SplitHostPort(address)
-			if err != nil {
-				return nil, err
-			}
-			ips, err := e.dns.Lookup(ctx, host)
-			if err != nil {
-				return nil, err
-			}
-			return e.phys.dialer.DialContext(ctx, network, net.JoinHostPort(ips[0].String(), port))
-		}
-	}
-	e.rt.Start(transport(directDial), transport(cl.DialProxy))
+	e.rt.Start(transport(e.dns.Dial), transport(cl.DialProxy))
 	if e.ln != nil {
 		go cl.Serve(e.ln)
 	}

@@ -94,17 +94,6 @@ class VpnPlugin : MyGoPlugin {
                     }
                 }
             }
-            "protect" -> {
-                val fd = args.getInt("fd")
-                val svc = TsudokuVpnService.instance
-                if (svc == null || !svc.hasTun) {
-                    reply.success(null)
-                } else if (svc.protect(fd)) {
-                    reply.success(null)
-                } else {
-                    reply.failure(PluginFailure("Protect", "VpnService.protect failed"))
-                }
-            }
             "stop" -> {
                 TsudokuVpnService.stop()
                 reply.success(null)
@@ -274,7 +263,6 @@ internal object NetworkMonitor {
 }
 
 class TsudokuVpnService : VpnService() {
-    var hasTun: Boolean = false
         private set
     private var currentTitle: String = "tsudoku"
     private var lastUnderlying: Network? = null
@@ -288,7 +276,6 @@ class TsudokuVpnService : VpnService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_DISCONNECT) {
-            hasTun = false
             PluginHost.emit("vpn", "revoked", null)
             stopVpn()
             return START_NOT_STICKY
@@ -305,14 +292,12 @@ class TsudokuVpnService : VpnService() {
     }
 
     override fun onRevoke() {
-        hasTun = false
         PluginHost.emit("vpn", "revoked", null)
         stopVpn()
         super.onRevoke()
     }
 
     override fun onDestroy() {
-        hasTun = false
         if (instance === this) instance = null
         super.onDestroy()
     }
@@ -358,6 +343,8 @@ class TsudokuVpnService : VpnService() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         b.setConfigureIntent(openIntent)
+        // The app's own sockets, the core's, reach the network beside the TUN.
+        b.addDisallowedApplication(packageName)
         val net = NetworkMonitor.current
         if (net != null) b.setUnderlyingNetworks(arrayOf(net))
         lastUnderlying = net
@@ -380,12 +367,10 @@ class TsudokuVpnService : VpnService() {
         }
 
         val pfd = b.establish() ?: throw PluginFailure("Establish", "Android refused to establish the VPN interface")
-        hasTun = true
         return pfd.detachFd()
     }
 
     fun stopVpn() {
-        hasTun = false
         lastUnderlying = null
         underlyingSet = false
         if (instance === this) instance = null

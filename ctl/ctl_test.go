@@ -52,3 +52,28 @@ func TestAcceptAtOnce(t *testing.T) {
 		t.Fatalf("no core: %v", err)
 	}
 }
+
+// A core dialing back before its Accept waits is kept for it.
+func TestAcceptLate(t *testing.T) {
+	l, err := Listen()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	tok := Token()
+	c, err := Dial(l.Addr(), tok)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	c.Send("hi")
+	time.Sleep(100 * time.Millisecond)
+	a, err := l.Accept(tok, time.Now().Add(5*time.Second), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s string
+	if err := a.Recv(&s); err != nil || s != "hi" {
+		t.Fatalf("%q, %v", s, err)
+	}
+}
