@@ -27,7 +27,7 @@ func pagePad(c *ui.Context) (top, x, bottom float32) {
 		if w > 0 && w < 375 {
 			return 12, 16, 14
 		}
-		return 12, 20, 16
+		return 12, 24, 16
 	}
 	if short(c) {
 		return 18, 28, 14

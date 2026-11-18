@@ -13,9 +13,11 @@ import (
 	touch "github.com/egoist/mygo/ui/mobile"
 )
 
-// The phone's interface is four tabs, each a page under a bar of its own:
+// The phone's interface is four tabs, numbered as the desktop's rail is:
 // Home, the nodes, the activity (logs and connections) and the settings,
-// which hold the rules and the usage as pages that push over them.
+// which hold the rules and the usage as pages that push over them. It is
+// set as the desktop is, a printed page in one column: the names in the
+// serif, the small capitals over them, hairlines between, no boxes.
 //
 // A frame of it is cheap, as a scroll draws one at every step: nothing
 // breathes, lists are virtual and their rows few, a tab not shown is not
@@ -68,10 +70,10 @@ func (a *App) phone(c *ui.Context, p *palette) {
 			case pageConns, pageLogs:
 				a.activity(c, p)
 			case pageRules:
-				a.bar(c, p, true, a.heading(c, p, tr("Rules"), false), nil)
+				a.masthead(c, p, true, a.title(c, tr("Rules")), "", nil)
 				body(c, func() { a.rulesPage(c, p) })
 			case pageUsage:
-				a.bar(c, p, true, a.heading(c, p, tr("Usage"), false), nil)
+				a.masthead(c, p, true, a.title(c, tr("Usage")), "", nil)
 				body(c, func() { a.usagePage(c, p) })
 			case pageSettings:
 				a.settingsPage(c, p)
@@ -81,40 +83,42 @@ func (a *App) phone(c *ui.Context, p *palette) {
 	})
 }
 
-// body is what a page holds under its bar, clipped to the room left.
+// body is what a page holds under its head, clipped to the room left.
 func body(c *ui.Context, f func()) {
 	ui.Box(c).Grow(1).Clip().Children(func() {
 		ui.Column(c).Absolute().Fill().Children(f)
 	})
 }
 
-// tabBar is the bar of tabs at the foot of the screen, hidden while the
-// keyboard is up.
+// tabBar is the tabs at the foot of the screen, numbered as the desktop's
+// rail is, hidden while the keyboard is up.
 func (a *App) tabBar(c *ui.Context, p *palette) {
 	_, _, bottom, _ := c.SafeArea()
 	if bottom > 120 {
 		return
 	}
 	cur := tabOf(a.v.page)
-	ui.Row(c).FillWidth().Shrink(0).Padding(0, 2, bottom, 2).Margin(0, 0, -bottom, 0).
+	ui.Row(c).FillWidth().Shrink(0).Padding(0, 8, bottom, 8).Margin(0, 0, -bottom, 0).
 		Background(p.paper).BorderWidth(1, 0, 0, 0).BorderColor(p.rule).Role(ui.RoleTabList).Children(func() {
 		for i, t := range tabs {
 			on := i == cur
-			it := ui.Column(c.Key(i)).Grow(1).Basis(0).Height(56).AlignItems(ui.Center).Justify(ui.Center).Gap(4).
+			it := ui.Column(c.Key(i)).Grow(1).Basis(0).Height(60).AlignItems(ui.Center).Justify(ui.Center).Gap(7).
 				Focusable().Role(ui.RoleTab).Label(tr(t.name)).Checked(on)
 			if it.Pressed() {
 				it.Background(p.ink.Alpha(0.045))
 			}
-			ink, weight := p.muted, 400
+			ink := p.muted
 			if on {
-				ink, weight = p.ink, 600
+				ink = p.ink
 			}
 			it.Children(func() {
-				if on {
-					ui.Box(c.Key("mark")).Absolute().Top(0).Left(18).Right(18).Height(2).Background(p.accent)
-				}
 				ui.Icon(c, icon[t.icon]).FontSize(20).TextColor(ink)
-				ui.Text(c, tr(t.name)).FontSize(10.5).FontWeight(weight).TextColor(ink).SingleLine().NoWrap()
+				ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
+					if on {
+						ui.Box(c).Size(4, 4).Background(p.accent)
+					}
+					label(c, "0"+strconv.Itoa(i+1)+" "+tr(t.name)).FontSize(9).TextColor(ink)
+				})
 			})
 			if it.Clicked() {
 				if pg := a.tabPage(i); a.v.page != pg {
@@ -126,132 +130,125 @@ func (a *App) tabBar(c *ui.Context, p *palette) {
 	})
 }
 
-// bar is the bar over a page: its head, and its actions at the end. A page
-// that pushes over another has a way back.
-func (a *App) bar(c *ui.Context, p *palette, back bool, head, actions func()) {
-	left := float32(16)
-	if back {
-		left = 4
-	}
-	ui.Row(c).FillWidth().Height(56).Shrink(0).Padding(0, 4, 0, left).Gap(2).AlignItems(ui.Center).
-		BorderWidth(0, 0, 1, 0).BorderColor(p.rule).Children(func() {
-		if back && tap(c, p, "chevron-left", tr("Back"), true) {
-			mygo.Haptics.Selection()
-			a.goTo(pageSettings)
-		}
-		head()
-		ui.Spacer(c)
-		if actions != nil {
-			actions()
+// masthead is the head of a page: the wordmark, or the way back, and the
+// page's actions; under them the page's name set large, a note at its end,
+// and a rule.
+func (a *App) masthead(c *ui.Context, p *palette, back bool, title func(), note string, actions func()) {
+	ui.Column(c).FillWidth().Shrink(0).Padding(0, 24).Children(func() {
+		ui.Row(c).FillWidth().Height(52).AlignItems(ui.Center).Children(func() {
+			if back {
+				b := ui.Row(c).Height(44).Gap(2).AlignItems(ui.Center).Margin(0, 0, 0, -10).Padding(0, 12, 0, 4).
+					Radius(22).Focusable().Role(ui.RoleButton).Label(tr("Back"))
+				if b.Pressed() {
+					b.Background(p.ink.Alpha(0.06))
+				}
+				b.Children(func() {
+					ui.Icon(c, icon["chevron-left"]).FontSize(20).TextColor(p.ink)
+					ui.Text(c, tr("Settings")).FontSize(14).TextColor(p.muted).SingleLine()
+				})
+				if b.Clicked() {
+					mygo.Haptics.Selection()
+					a.goTo(pageSettings)
+				}
+			} else {
+				ui.Row(c).Gap(4).AlignItems(ui.Baseline).Children(func() {
+					display(c, "tsudoku", 24).SingleLine()
+					ui.Box(c).Size(5, 5).Background(p.accent)
+				})
+			}
+			ui.Spacer(c)
+			if actions != nil {
+				ui.Row(c).Margin(0, -12, 0, 0).Children(actions)
+			}
+		})
+		if title != nil {
+			ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Baseline).Padding(10, 0, 16).Children(func() {
+				title()
+				ui.Spacer(c)
+				if note != "" {
+					label(c, note).TextColor(p.muted)
+				}
+			})
+			hairline(c, p)
 		}
 	})
 }
 
-// heading is a page's name in the bar, with the accent's square after it
-// for a tab's.
-func (a *App) heading(c *ui.Context, p *palette, s string, mark bool) func() {
-	return func() {
-		ui.Row(c).Gap(6).AlignItems(ui.Baseline).Shrink(1).Children(func() {
-			display(c, s, 28).SingleLine()
-			if mark {
-				ui.Box(c).Size(6, 6).Background(p.accent)
-			}
-		})
-	}
+// title is a page's name, in the serif.
+func (a *App) title(c *ui.Context, s string) func() {
+	return func() { display(c, s, 44).SingleLine() }
 }
 
-// tap is an icon in the bar or a row that acts, as big as a finger; off,
-// it is faint and does nothing.
+// tap is an icon that acts, as big as a finger; off, it is faint and does
+// nothing.
 func tap(c *ui.Context, p *palette, ic, name string, on bool) bool {
 	b := ui.Box(c.Key(ic)).Size(44, 44).Radius(22).Center().Focusable().Label(name).Disabled(!on)
 	if on && b.Pressed() {
 		b.Background(p.ink.Alpha(0.08))
 	}
 	b.Children(func() {
-		ui.Icon(c, icon[ic]).FontSize(20).TextColor(p.ink).Opacity(0.3 + 0.7*b2f(on))
+		ui.Icon(c, icon[ic]).FontSize(19).TextColor(p.ink).Opacity(0.3 + 0.7*b2f(on))
 	})
 	return on && b.Clicked()
 }
 
-// segments is a row of options in one track, the chosen one filled in ink.
-// It returns the option chosen and whether it changed.
-func segments(c *ui.Context, p *palette, key any, sel int, labels ...string) (int, bool) {
-	changed := false
-	c = c.Key(key)
-	ui.Row(c).FillWidth().Height(38).Padding(3).Gap(2).Background(p.faint).Radius(9).Role(ui.RoleTabList).Children(func() {
-		for i, l := range labels {
-			on := i == sel
-			it := ui.Row(c.Key(i)).Grow(1).Basis(0).AlignItems(ui.Center).Justify(ui.Center).Radius(7).
-				Focusable().Role(ui.RoleTab).Label(l).Checked(on)
-			ink := p.muted
-			switch {
-			case on:
-				it.Background(p.ink)
-				ink = p.paper
-			case it.Pressed():
-				it.Background(p.ink.Alpha(0.08))
-			}
-			it.Children(func() {
-				ui.Text(c, l).FontSize(13).FontWeight(500).TextColor(ink).SingleLine()
-			})
-			if it.Clicked() && !on {
-				sel, changed = i, true
-				mygo.Haptics.Selection()
-			}
-		}
-	})
-	return sel, changed
-}
-
 // Home.
 
-// home is the switch, the node and how it goes: the mode, the TUN, the
-// speeds of the last minute.
+// home is the desktop's overview in one column: the state in a headline
+// and the switch, the traffic, the session's figures beside the puzzle,
+// and the mode and the TUN.
 func (a *App) home(c *ui.Context, p *palette) {
 	s := a.ses
 	set := &a.st.Settings
-	a.bar(c, p, false, a.heading(c, p, "tsudoku", true), nil)
+	a.masthead(c, p, false, nil, "", nil)
 	body(c, func() {
 		ui.Scroll(c).Fill().Children(func() {
-			ui.Column(c).FillWidth().Padding(12, 20, 20).Gap(12).Children(func() {
-				ui.Column(c).FillWidth().AlignItems(ui.Center).Gap(8).Margin(0, 0, 6).Children(func() {
-					if power(c, p, s.phase) {
+			ui.Column(c).FillWidth().Padding(10, 24, 20).Children(func() {
+				label(c, "01 — "+tr("Status")).TextColor(p.muted)
+				ui.Box(c).Height(10)
+				a.headlineSize(c, p, 64)
+				ui.Box(c).Height(12)
+				ui.Row(c).FillWidth().Gap(16).AlignItems(ui.Center).Children(func() {
+					a.homeNode(c, p)
+					if bigSwitchSize(c, p, s.phase, 84, 46) {
 						mygo.Haptics.Medium()
 						a.toggle()
 					}
-					a.headlineSize(c, p, 38)
-					ui.Row(c).Height(18).Children(func() {
-						switch {
-						case s.err != "":
-							ui.Text(c, tr(s.err)).FontSize(13).TextColor(p.danger).SingleLine()
-						case s.phase == running:
-							ui.Text(c, clock(time.Since(s.since))).Font(mono).FontSize(13).TextColor(p.muted)
-						case s.phase == idle:
-							ui.Text(c, tr("Tap to connect")).FontSize(13).TextColor(p.muted)
-						}
+				})
+				ui.Box(c).Height(20)
+				hairline(c, p)
+				ui.Column(c).FillWidth().Height(170).Padding(16, 0, 12).Children(func() {
+					a.trafficMin(c, p, 96)
+				})
+				hairline(c, p)
+				ui.Row(c).FillWidth().Padding(14, 0).AlignItems(ui.Stretch).Children(func() {
+					ui.Column(c).Grow(1).Basis(0).Padding(0, 18, 0, 0).Children(func() {
+						a.statsGrid(c, p, 22)
+					})
+					ui.Box(c).Width(1).Background(p.rule)
+					ui.Column(c).Padding(0, 0, 0, 18).Children(func() {
+						a.gridFixed(c, p, 9*13)
 					})
 				})
-
-				a.nodeCard(c, p)
-
-				ui.Column(c).FillWidth().Padding(12, 16, 14).Gap(10).Border(1, p.rule).Radius(10).Children(func() {
+				hairline(c, p)
+				ui.Row(c).FillWidth().Height(56).Gap(12).AlignItems(ui.Center).
+					BorderWidth(0, 0, 1, 0).BorderColor(p.faint).Children(func() {
 					label(c, tr("Mode")).TextColor(p.muted)
+					ui.Spacer(c)
 					mode := 0
 					for i, m := range modeNames {
 						if m.mode == set.Mode {
 							mode = i
 						}
 					}
-					if m, ok := segments(c, p, "mode", mode, tr("Rule"), tr("Global"), tr("Direct")); ok {
+					if m, ok := choice(c, p, "mode", mode, tr("Rule"), tr("Global"), tr("Direct")); ok {
 						a.setMode(modeNames[m].mode)
 					}
 				})
-
-				ui.Row(c).FillWidth().Padding(12, 16).Gap(12).AlignItems(ui.Center).Border(1, p.rule).Radius(10).Children(func() {
-					ui.Column(c).Grow(1).Shrink(1).Gap(2).Children(func() {
-						ui.Text(c, tr("TUN")).FontSize(15).FontWeight(500)
-						ui.Text(c, tr("Capture all traffic")).FontSize(12.5).TextColor(p.muted)
-					})
+				ui.Row(c).FillWidth().Height(56).Gap(12).AlignItems(ui.Center).Children(func() {
+					label(c, tr("TUN")).TextColor(p.muted)
+					ui.Text(c, tr("Capture all traffic")).FontSize(13).TextColor(p.muted).SingleLine().Shrink(1)
+					ui.Spacer(c)
 					tun := set.TUN
 					if ui.Switch(c, &tun).Label(tr("TUN")).Changed() {
 						mygo.Haptics.Light()
@@ -260,107 +257,60 @@ func (a *App) home(c *ui.Context, p *palette) {
 						a.restart()
 					}
 				})
-
-				a.traffic60(c, p)
 			})
 		})
 	})
 }
 
-// power is the switch of the session: a round button in a ring, filled with
-// the accent once on.
-func power(c *ui.Context, p *palette, ph phase) bool {
-	ring := p.faint
-	switch ph {
-	case running:
-		ring = p.accent.Alpha(0.28)
-	case starting:
-		ring = p.accent.Alpha(0.16)
-	}
-	var b ui.Element
-	ui.Box(c).Size(148, 148).Radius(74).Center().Border(1, ring).Children(func() {
-		b = ui.Box(c).Size(120, 120).Radius(60).Center().Focusable().Label(tr("Connect"))
-		fill, edge, ink := p.sheet, p.rule, p.ink
-		switch ph {
-		case running:
-			fill, edge, ink = p.accent, p.accent, ui.Hex("#121211")
-		case starting:
-			fill, edge, ink = p.accent.Alpha(0.16), p.accent.Alpha(0.5), p.accent
-		}
-		if b.Pressed() {
-			fill = fill.Mix(p.ink, 0.1)
-		}
-		b.Background(b.AnimateColor("fill", fill, ui.Smooth)).Border(1, b.AnimateColor("edge", edge, ui.Smooth))
-		b.Children(func() {
-			ui.Icon(c, icon["power"]).FontSize(40).TextColor(ink)
-		})
-	})
-	return b.Clicked()
-}
-
-// nodeCard is the node in use and its latency, which a tap changes.
-func (a *App) nodeCard(c *ui.Context, p *palette) {
+// homeNode is the node in use, its server and its latency, or why the
+// session failed; a tap goes to the nodes.
+func (a *App) homeNode(c *ui.Context, p *palette) {
 	s := a.ses
 	n := a.st.Node(a.st.Current)
-	card := ui.Row(c).FillWidth().Padding(14, 16).Gap(12).AlignItems(ui.Center).Border(1, p.rule).Radius(10).
-		Focusable().Role(ui.RoleButton).Label(tr("Nodes"))
-	if card.Pressed() {
-		card.Background(p.ink.Alpha(0.05))
+	pick := ui.Column(c).Grow(1).Shrink(1).Gap(6).Focusable().Role(ui.RoleButton).Label(tr("Nodes"))
+	if pick.Pressed() {
+		pick.Opacity(0.6)
 	}
-	card.Children(func() {
+	pick.Children(func() {
 		if n == nil {
-			ui.Text(c, tr("Add a node to begin →")).FontSize(14).TextColor(p.accent).Grow(1)
+			ui.Text(c, tr("Add a node to begin →")).FontSize(15).TextColor(p.accent)
 			return
 		}
-		ui.Column(c).Grow(1).Shrink(1).Gap(4).Children(func() {
-			label(c, tr("Node")).TextColor(p.muted)
-			ui.Text(c, n.Name).FontSize(16).FontWeight(500).SingleLine()
-			ui.Text(c, n.Config.Server).Font(mono).FontSize(11.5).TextColor(p.muted).SingleLine()
+		ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, n.Name).FontSize(17).FontWeight(500).SingleLine().Shrink(1)
+			ui.Icon(c, icon["chevron-right"]).FontSize(15).TextColor(p.muted)
 		})
-		if s.phase == running {
+		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			if s.err != "" {
+				ui.Text(c, tr(s.err)).FontSize(12.5).TextColor(p.danger).SingleLine().Shrink(1)
+				return
+			}
+			ui.Text(c, n.Config.Server).Font(mono).FontSize(11.5).TextColor(p.muted).SingleLine().Shrink(1)
+			if s.phase != running {
+				return
+			}
+			dot(c, p)
 			switch {
 			case s.delaying || s.delay == nil:
-				ui.Text(c, "— ms").Font(mono).FontSize(12.5).TextColor(p.muted)
+				ui.Text(c, "— ms").Font(mono).FontSize(11.5).TextColor(p.muted).NoWrap()
 			case s.delay.Error != "":
-				ui.Text(c, tr("timed out")).Font(mono).FontSize(12.5).TextColor(p.danger)
+				ui.Text(c, tr("timed out")).Font(mono).FontSize(11.5).TextColor(p.danger).NoWrap()
 			default:
-				ui.Text(c, strconv.Itoa(s.delay.MS)+" ms").Font(mono).FontSize(12.5).TextColor(p.accent)
+				ui.Text(c, strconv.Itoa(s.delay.MS)+" ms").Font(mono).FontSize(11.5).TextColor(p.accent).NoWrap()
 			}
-		}
-		ui.Icon(c, icon["chevron-right"]).FontSize(16).TextColor(p.muted)
+		})
 	})
-	if card.Clicked() {
+	if pick.Clicked() {
 		mygo.Haptics.Selection()
 		a.goTo(pageNodes)
 	}
-}
-
-// traffic60 is the speeds now over the last minute's lines.
-func (a *App) traffic60(c *ui.Context, p *palette) {
-	s := a.ses
-	cur := s.rate.last(0)
-	ui.Column(c).FillWidth().Padding(14, 16).Gap(10).Border(1, p.rule).Radius(10).Children(func() {
-		ui.Row(c).Gap(18).AlignItems(ui.Baseline).Children(func() {
-			label(c, tr("Traffic")).TextColor(p.muted).Grow(1)
-			speed(c, p, "arrow-down", float64(cur.down), p.ink)
-			speed(c, p, "arrow-up", float64(cur.up), p.accent)
-		})
-		box := ui.Box(c).FillWidth().Height(52)
-		peak := float32(0)
-		for i := range sparkSpan {
-			v := s.rate.last(i)
-			peak = max(peak, v.up, v.down)
-		}
-		top := max(peak*1.15, 4<<10)
-		box.Draw(func(pt *ui.Painter, r ui.Rect) { a.drawSpark(pt, r, p, top) })
-	})
 }
 
 // Nodes.
 
 func (a *App) phoneNodes(c *ui.Context, p *palette) {
 	nodes := a.st.Nodes
-	a.bar(c, p, false, a.heading(c, p, tr("Nodes"), true), func() {
+	a.masthead(c, p, false, a.title(c, tr("Nodes")), count(len(nodes)), func() {
 		if tap(c, p, "zap", tr("Test all"), len(nodes) > 0) {
 			a.testAll()
 		}
@@ -395,34 +345,64 @@ func (a *App) phoneNodes(c *ui.Context, p *palette) {
 	a.nodeMenu(c)
 }
 
-// phoneNode is a row of the nodes: a tap chooses it, a long press or the
+// count is n as a note: two digits at least.
+func count(n int) string {
+	if n < 10 {
+		return "0" + strconv.Itoa(n)
+	}
+	return strconv.Itoa(n)
+}
+
+// phoneNode is a row of the nodes, set as a table of contents: its number,
+// its name and server, its latency. A tap chooses it, a long press or the
 // dots open what else it does.
 func (a *App) phoneNode(c *ui.Context, p *palette, i int) {
 	n := &a.st.Nodes[i]
 	c = c.Key(n.ID)
 	on := n.ID == a.st.Current
-	row := ui.Row(c).FillWidth().Height(64).Padding(0, 4, 0, 0).Gap(13).AlignItems(ui.Center).
-		BorderWidth(0, 0, 1, 0).BorderColor(p.faint).Focusable().Label(n.Name)
+	var row ui.Element
+	ui.Column(c).FillWidth().Children(func() {
+		row = a.phoneNodeRow(c, p, n, i, on)
+		ui.Box(c).Height(1).Margin(0, 24).Background(p.faint)
+	})
 	switch {
-	case row.Pressed():
+	case row.LongPressed():
+		mygo.Haptics.Medium()
+		a.v.menuID, a.v.menuOpen = n.ID, true
+	case row.Clicked():
+		if !on {
+			mygo.Haptics.Selection()
+		}
+		a.use(n.ID)
+	}
+}
+
+func (a *App) phoneNodeRow(c *ui.Context, p *palette, n *profile.Node, i int, on bool) ui.Element {
+	row := ui.Row(c).FillWidth().Height(72).Padding(0, 12, 0, 24).Gap(14).AlignItems(ui.Center).Focusable().Label(n.Name)
+	if row.Pressed() {
 		row.Background(p.ink.Alpha(0.05))
-	case on:
-		row.Background(p.accent.Alpha(0.07))
 	}
 	row.Children(func() {
-		bar := ui.Box(c).Size(3, 30)
-		weight := 500
+		num := ui.Text(c, count(i+1)).Font(mono).FontSize(11).Width(18).NoWrap()
+		weight, ink := 400, p.muted
 		if on {
-			bar.Background(p.accent)
-			weight = 600
+			num.TextColor(p.accent)
+			weight, ink = 600, p.ink
+		} else {
+			num.TextColor(p.muted)
 		}
-		ui.Column(c).Grow(1).Shrink(1).Gap(3).Children(func() {
-			ui.Text(c, n.Name).FontSize(15).FontWeight(weight).SingleLine()
+		ui.Column(c).Grow(1).Shrink(1).Gap(5).Children(func() {
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, n.Name).FontSize(16).FontWeight(weight).TextColor(p.ink).SingleLine().Shrink(1)
+				if on {
+					ui.Box(c).Size(5, 5).Background(p.accent)
+				}
+			})
 			sub := n.Config.Server
 			if t := traits(&n.Config); len(t) > 0 {
 				sub += " · " + strings.Join(t, " · ")
 			}
-			ui.Text(c, sub).Font(mono).FontSize(11).TextColor(p.muted).SingleLine()
+			ui.Text(c, sub).Font(mono).FontSize(11).TextColor(ink).SingleLine()
 		})
 		d, tested := a.v.tests[n.ID]
 		switch {
@@ -446,16 +426,7 @@ func (a *App) phoneNode(c *ui.Context, p *palette, i int) {
 			a.v.menuID, a.v.menuOpen = n.ID, true
 		}
 	})
-	switch {
-	case row.LongPressed():
-		mygo.Haptics.Medium()
-		a.v.menuID, a.v.menuOpen = n.ID, true
-	case row.Clicked():
-		if !on {
-			mygo.Haptics.Selection()
-		}
-		a.use(n.ID)
-	}
+	return row
 }
 
 // nodeMenu is what else a node does, in a sheet from the foot.
@@ -479,35 +450,33 @@ func (a *App) nodeMenu(c *ui.Context) {
 
 // Activity.
 
-// activity is the logs and the connections, which the bar's two heads choose
-// between.
+// activity is the logs and the connections, whose two names, set large,
+// choose between them.
 func (a *App) activity(c *ui.Context, p *palette) {
 	v := &a.v
 	conns := v.page == pageConns
 	head := func() {
-		for i, name := range [...]string{"Logs", "Connections"} {
-			on := (i == 1) == conns
-			it := ui.Column(c.Key(i)).Gap(3).Padding(9, 0, 8).Margin(0, 14, 0, 0).Focusable().Role(ui.RoleTab).Label(tr(name)).Checked(on)
-			ink, bar := p.muted, ui.Transparent
-			if on || it.Pressed() {
-				ink = p.ink
+		ui.Row(c).Gap(14).AlignItems(ui.Baseline).Shrink(1).Children(func() {
+			for i, name := range [...]string{"Logs", "Connections"} {
+				on := (i == 1) == conns
+				it := ui.Box(c.Key(i)).Focusable().Role(ui.RoleTab).Label(tr(name)).Checked(on)
+				ink := p.muted.Alpha(0.55)
+				if on || it.Pressed() {
+					ink = p.ink
+				}
+				it.Children(func() {
+					display(c, tr(name), 40).TextColor(ink).SingleLine()
+				})
+				if it.Clicked() && !on {
+					mygo.Haptics.Selection()
+					v.actConns = i == 1
+					a.goTo(a.tabPage(2))
+				}
 			}
-			if on {
-				bar = p.accent
-			}
-			it.Children(func() {
-				display(c, tr(name), 26).TextColor(ink).SingleLine()
-				ui.Box(c).Height(2).Background(bar)
-			})
-			if it.Clicked() && !on {
-				mygo.Haptics.Selection()
-				v.actConns = i == 1
-				a.goTo(a.tabPage(2))
-			}
-		}
+		})
 	}
 	if conns {
-		a.bar(c, p, false, head, func() {
+		a.masthead(c, p, false, head, "", func() {
 			if tap(c, p, "x", tr("Close all"), len(a.ses.conns) > 0) {
 				a.ses.send(ctl.Command{Close: "*"})
 			}
@@ -516,7 +485,7 @@ func (a *App) activity(c *ui.Context, p *palette) {
 		return
 	}
 	idx, first := a.logsShown()
-	a.bar(c, p, false, head, func() {
+	a.masthead(c, p, false, head, "", func() {
 		if tap(c, p, "copy", tr("Copy"), len(idx) > 0) {
 			a.copyLogs(idx, first)
 		}
@@ -530,21 +499,24 @@ func (a *App) activity(c *ui.Context, p *palette) {
 func (a *App) phoneLogs(c *ui.Context, p *palette, idx []uint64, first uint64) {
 	v := &a.v
 	r := &a.ses.logs
-	ui.Column(c).FillWidth().Padding(10, 16, 6).Children(func() {
-		v.level, _ = segments(c, p, "level", v.level, tr("All"), tr("Info"), tr("Warnings"), tr("Errors"))
+	ui.Row(c).FillWidth().Padding(8, 24, 8).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(p.faint).Children(func() {
+		v.level, _ = choice(c, p, "level", v.level, tr("All"), tr("Info"), tr("Warnings"), tr("Errors"))
+		ui.Spacer(c)
+		label(c, strconv.Itoa(len(idx))).TextColor(p.muted)
 	})
 	v.logs.FollowEnd = true
 	v.logs.Key = func(i int) any { return idx[i] }
 	ui.List(c, &v.logs, len(idx), func(i int) {
 		phoneLog(c, p, r.at(int(idx[i]-first)))
-	}).Grow(1).Padding(4, 0).Children(func() {
+	}).Grow(1).Padding(6, 0).Children(func() {
 		if len(idx) == 0 {
 			empty(c, p, a.noLogs())
 		}
 	})
 }
 
-// phoneLog is a log: its time, and its message in the color of its level.
+// phoneLog is a log: its time, and its message in the color of its level,
+// three lines at most, which keeps a row cheap to lay out as it scrolls.
 func phoneLog(c *ui.Context, p *palette, l *ctl.Log) {
 	col := p.ink
 	switch levelRank(l.Level) {
@@ -555,9 +527,9 @@ func phoneLog(c *ui.Context, p *palette, l *ctl.Log) {
 	case 3:
 		col = p.danger
 	}
-	ui.Row(c).Padding(4, 16).Gap(10).AlignItems(ui.Start).Children(func() {
+	ui.Row(c).Padding(5, 24).Gap(12).AlignItems(ui.Start).Children(func() {
 		ui.Text(c, l.Time.Format("15:04:05")).Font(mono).FontSize(10.5).TextColor(p.muted).NoWrap().Margin(1, 0, 0, 0)
-		ui.Text(c, l.Message).Font(mono).FontSize(11.5).LineHeight(1.4).TextColor(col).Grow(1).Shrink(1)
+		ui.Text(c, l.Message).Font(mono).FontSize(11.5).LineHeight(1.45).MaxLines(3).TextColor(col).Grow(1).Shrink(1)
 	})
 }
 
@@ -565,7 +537,7 @@ func (a *App) phoneConns(c *ui.Context, p *palette) {
 	s := a.ses
 	v := &a.v
 	idx := a.connsShown()
-	ui.Column(c).FillWidth().Padding(10, 16, 6).Gap(8).Children(func() {
+	ui.Column(c).FillWidth().Padding(12, 24, 10).Gap(10).BorderWidth(0, 0, 1, 0).BorderColor(p.faint).Children(func() {
 		ui.SearchField(c, &v.query).Placeholder(tr("Host, IP or rule")).
 			Capitalize(ui.CapitalizeNone).Autocorrect(false).FillWidth()
 		n := strconv.Itoa(len(idx))
@@ -610,29 +582,32 @@ func (a *App) phoneConn(c *ui.Context, p *palette, cn *ctl.Connection, i int, no
 	case "reject":
 		col = p.danger
 	}
-	ui.Row(c).FillWidth().Height(60).Padding(0, 4, 0, 16).Gap(8).AlignItems(ui.Center).
-		BorderWidth(0, 0, 1, 0).BorderColor(p.faint).Children(func() {
-		ui.Column(c).Grow(1).Shrink(1).Gap(4).Children(func() {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, t[0]).FontSize(13.5).FontWeight(500).SingleLine().Grow(1).Shrink(1)
-				ui.Text(c, tr(cn.Route)).Font(mono).FontSize(10.5).TextColor(col).NoWrap()
+	ui.Column(c).FillWidth().Children(func() {
+		ui.Row(c).FillWidth().Height(64).Padding(0, 12, 0, 24).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Column(c).Grow(1).Shrink(1).Gap(5).Children(func() {
+				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, t[0]).FontSize(14).FontWeight(500).SingleLine().Grow(1).Shrink(1)
+					label(c, tr(cn.Route)).TextColor(col)
+				})
+				ui.Text(c, t[1]).Font(mono).FontSize(10.5).TextColor(p.muted).SingleLine()
 			})
-			ui.Text(c, t[1]).Font(mono).FontSize(10.5).TextColor(p.muted).SingleLine()
+			if tap(c, p, "x", tr("Close"), true) {
+				a.ses.send(ctl.Command{Close: cn.ID})
+			}
 		})
-		if tap(c, p, "x", tr("Close"), true) {
-			a.ses.send(ctl.Command{Close: cn.ID})
-		}
+		ui.Box(c).Height(1).Margin(0, 24).Background(p.faint)
 	})
 }
 
 // Settings.
 
-// group is rows under a name, ruled above and below, a line between them.
+// group is rows under a numbered name, ruled above and below, a fainter
+// line between them.
 func group(c *ui.Context, p *palette, name string, rows func()) {
-	ui.Column(c.Key(name)).FillWidth().Children(func() {
-		top := float32(0) // the first group hangs from the bar's rule
+	ui.Column(c.Key(name)).FillWidth().Padding(0, 24).Children(func() {
+		top := float32(0) // the first group hangs from the head's rule
 		if name != "" {
-			label(c, name).TextColor(p.muted).Padding(24, 20, 8)
+			label(c, name).TextColor(p.muted).Padding(30, 0, 10)
 			top = 1
 		}
 		ui.Column(c).FillWidth().Dividers(1, p.faint).BorderWidth(top, 0, 1, 0).BorderColor(p.rule).Children(rows)
@@ -642,16 +617,16 @@ func group(c *ui.Context, p *palette, name string, rows func()) {
 // prow is a row of the settings: its name, a line under it, and what is at
 // its end. It reports a tap, if it takes one.
 func prow(c *ui.Context, p *palette, name, sub string, takes bool, end func()) bool {
-	r := ui.Row(c.Key(name)).FillWidth().MinHeight(56).Padding(10, 20).Gap(12).AlignItems(ui.Center)
+	r := ui.Row(c.Key(name)).FillWidth().MinHeight(58).Padding(10, 0).Gap(12).AlignItems(ui.Center)
 	if takes {
-		r.Focusable().Role(ui.RoleButton).Label(name)
+		r.Margin(0, -24).Padding(10, 24).Focusable().Role(ui.RoleButton).Label(name)
 		if r.Pressed() {
 			r.Background(p.ink.Alpha(0.05))
 		}
 	}
 	r.Children(func() {
-		ui.Column(c).Grow(1).Shrink(1).Gap(2).Children(func() {
-			ui.Text(c, name).FontSize(15).FontWeight(500)
+		ui.Column(c).Grow(1).Shrink(1).Gap(3).Children(func() {
+			ui.Text(c, name).FontSize(15.5)
 			if sub != "" {
 				ui.Text(c, sub).FontSize(12.5).LineHeight(1.35).TextColor(p.muted)
 			}
@@ -663,26 +638,31 @@ func prow(c *ui.Context, p *palette, name, sub string, takes bool, end func()) b
 	return takes && r.Clicked()
 }
 
-// crow is a row of the settings that chooses among words, set under its name.
+// crow is a row of the settings that chooses among words, set after its name.
 func crow(c *ui.Context, p *palette, name string, key any, sel int, labels ...string) (int, bool) {
 	i, ok := sel, false
-	ui.Column(c.Key(name)).FillWidth().Padding(12, 20, 14).Gap(10).Children(func() {
-		ui.Text(c, name).FontSize(15).FontWeight(500)
-		i, ok = segments(c, p, key, sel, labels...)
+	ui.Row(c.Key(name)).FillWidth().MinHeight(58).Gap(12).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, name).FontSize(15.5).Shrink(1)
+		ui.Spacer(c)
+		i, ok = choice(c, p, key, sel, labels...)
 	})
 	return i, ok
 }
 
 // irow is a row of the settings that is typed in, under its name.
 func irow(c *ui.Context, name string, in func()) {
-	ui.Column(c.Key(name)).FillWidth().Padding(12, 20, 10).Gap(4).Children(func() {
-		ui.Text(c, name).FontSize(15).FontWeight(500)
+	ui.Column(c.Key(name)).FillWidth().Padding(14, 0, 10).Gap(4).Children(func() {
+		ui.Text(c, name).FontSize(15.5)
 		in()
 	})
 }
 
 func (a *App) phoneSettings(c *ui.Context, p *palette, s *profile.Settings, d *prefs, saved prefs) {
-	a.bar(c, p, false, a.heading(c, p, tr("Settings"), true), nil)
+	version := mygo.App.Version()
+	if version == "" {
+		version = "dev"
+	}
+	a.masthead(c, p, false, a.title(c, tr("Settings")), version, nil)
 	body(c, func() {
 		ui.Scroll(c).Grow(1).Children(func() {
 			ui.Column(c).FillWidth().Padding(0, 0, 32).Children(func() {
@@ -694,7 +674,7 @@ func (a *App) phoneSettings(c *ui.Context, p *palette, s *profile.Settings, d *p
 						a.goTo(pageUsage)
 					}
 				})
-				group(c, p, tr("General"), func() {
+				group(c, p, "01 — "+tr("General"), func() {
 					if i, ok := crow(c, p, tr("Language"), "lang", index(langs[:], s.Lang), tr("System"), "English", "中文"); ok {
 						s.Lang = langs[i]
 						setLang(s.Lang)
@@ -707,7 +687,7 @@ func (a *App) phoneSettings(c *ui.Context, p *palette, s *profile.Settings, d *p
 						a.save()
 					}
 				})
-				group(c, p, tr("Proxy"), func() {
+				group(c, p, "02 — "+tr("Proxy"), func() {
 					prow(c, p, tr("Port"), "", false, func() {
 						underline(c, p, &d.port).Font(mono).Width(96).TextAlign(ui.End).
 							Placeholder(strconv.Itoa(profile.DefaultPort)).Label(tr("Port")).
@@ -726,7 +706,7 @@ func (a *App) phoneSettings(c *ui.Context, p *palette, s *profile.Settings, d *p
 						}
 					})
 				})
-				group(c, p, tr("TUN & DNS"), func() {
+				group(c, p, "03 — "+tr("TUN & DNS"), func() {
 					prow(c, p, tr("TUN"), "", false, func() {
 						on := s.TUN
 						if ui.Switch(c, &on).Label(tr("TUN")).Changed() {
@@ -744,7 +724,7 @@ func (a *App) phoneSettings(c *ui.Context, p *palette, s *profile.Settings, d *p
 							Capitalize(ui.CapitalizeNone).Autocorrect(false)
 					})
 				})
-				group(c, p, tr("External API"), func() {
+				group(c, p, "04 — "+tr("External API"), func() {
 					irow(c, tr("Listen"), func() {
 						underline(c, p, &d.listen).Font(mono).Placeholder("127.0.0.1:9090").Label(tr("Listen")).
 							Keyboard(ui.KeyboardURL).Capitalize(ui.CapitalizeNone).Autocorrect(false).ReturnKey(ui.ReturnDone)
@@ -773,16 +753,12 @@ func (a *App) phoneSettings(c *ui.Context, p *palette, s *profile.Settings, d *p
 						a.serving(c, p, s, "http://"+at)
 					}
 				})
-				group(c, p, tr("Logs"), func() {
+				group(c, p, "05 — "+tr("Logs"), func() {
 					if l, ok := crow(c, p, tr("Level"), "log", logIndex(s.Log), tr("Errors"), tr("Warnings"), tr("Info"), tr("Debug")); ok {
 						a.setLog(logLevels[l])
 					}
 				})
-				group(c, p, tr("About"), func() {
-					version := mygo.App.Version()
-					if version == "" {
-						version = "dev"
-					}
+				group(c, p, "06 — "+tr("About"), func() {
 					prow(c, p, "tsudoku "+version, "", false, nil)
 					prow(c, p, tr("Data"), tr("Nodes, rules and settings"), false, func() {
 						ui.Row(c).Gap(8).Children(func() {
@@ -798,7 +774,7 @@ func (a *App) phoneSettings(c *ui.Context, p *palette, s *profile.Settings, d *p
 			})
 		})
 		if *d != saved {
-			ui.Column(c.Key("apply")).FillWidth().Padding(12, 20).Gap(10).Background(p.paper).
+			ui.Column(c.Key("apply")).FillWidth().Padding(12, 24).Gap(10).Background(p.paper).
 				BorderWidth(1, 0, 0, 0).BorderColor(p.rule).Children(func() {
 				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 					ui.Box(c).Size(7, 7).Background(p.accent)
@@ -825,7 +801,7 @@ func chevron(c *ui.Context, p *palette) func() {
 
 // serving is where the external API answers, and what copies from it.
 func (a *App) serving(c *ui.Context, p *palette, s *profile.Settings, url string) {
-	ui.Row(c).FillWidth().Padding(6, 8, 6, 20).Gap(8).AlignItems(ui.Center).Children(func() {
+	ui.Row(c).FillWidth().Padding(6, 0).Margin(0, -12, 0, 0).Gap(8).AlignItems(ui.Center).Children(func() {
 		ui.Box(c).Size(7, 7).Background(p.accent)
 		ui.Column(c).Grow(1).Shrink(1).Gap(2).Children(func() {
 			ui.Text(c, tr("Serving at")).FontSize(12).TextColor(p.muted)

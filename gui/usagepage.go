@@ -40,11 +40,7 @@ func (a *App) usagePage(c *ui.Context, p *palette) {
 	narrow := compact(c)
 	ui.Column(c).Fill().Padding(pt, upx, pb).Children(func() {
 		pageHead(c, p, pageUsage, func() {
-			pick := choice
-			if narrow {
-				pick = segments
-			}
-			if u, ok := pick(c, p, "span", v.usage, tr("24 hours"), tr("30 days")); ok {
+			if u, ok := choice(c, p, "span", v.usage, tr("24 hours"), tr("30 days")); ok {
 				v.usage = u
 				v.usagePinned = false
 			}
