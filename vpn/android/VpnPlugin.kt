@@ -371,7 +371,7 @@ internal object ResumeCover : Application.ActivityLifecycleCallbacks {
         v.post { hide() }
     }
 
-    fun paperColor(ctx: Context): Int {
+    private fun paperColor(ctx: Context): Int {
         val dark = when (themePref) {
             "dark" -> true
             "light" -> false
@@ -934,9 +934,8 @@ class TsudokuTileService : TileService() {
 
 /**
  * Smooth asks for the display's fastest mode at the window, which OEM ROMs
- * honour where a surface's vote alone is ignored, votes for it on the
- * surface even when the switch is not seamless, and paints an empty
- * surface with the paper instead of black.
+ * honour where a surface's vote alone is ignored, and votes for it on the
+ * surface even when the switch is not seamless.
  */
 internal object Smooth {
     private val hooked = java.util.WeakHashMap<SurfaceView, Boolean>()
@@ -980,7 +979,6 @@ internal object Smooth {
     }
 
     private fun hook(sv: SurfaceView, a: Activity) {
-        if (Build.VERSION.SDK_INT >= 33) sv.setResizeBackgroundColor(ResumeCover.paperColor(a))
         sv.holder.addCallback(object : SurfaceHolder.Callback {
             override fun surfaceCreated(h: SurfaceHolder) {}
             override fun surfaceChanged(h: SurfaceHolder, f: Int, w: Int, ht: Int) = vote(h, a)
