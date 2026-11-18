@@ -4,7 +4,7 @@ go 1.27.3
 
 require (
 	github.com/SUDOKU-ASCII/tsudoku v0.0.0-20261111044407-679052422283
-	github.com/egoist/mygo v0.10.0
+	github.com/egoist/mygo v0.10.1-0.20261118120350-3aab9bbc1faa
 	github.com/sagernet/quic-go v0.61.0-sing-box-mod.13
 	github.com/sagernet/sing v0.9.7-0.20261110095940-27b73774b240
 	github.com/sagernet/sing-tun v0.9.7-0.20261114080500-78e734ea0994
