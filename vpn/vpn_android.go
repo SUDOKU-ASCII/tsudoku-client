@@ -64,6 +64,9 @@ func initState() {
 }
 
 func applySnapshot(data []byte) {
+	if len(data) == 0 {
+		return
+	}
 	var snap struct {
 		DNS  []string `json:"dns"`
 		Has6 bool     `json:"has6"`
@@ -89,10 +92,16 @@ func current() *netState {
 // Prepare asks Android for VPN consent if the app does not yet have it.
 func Prepare() error {
 	initState()
-	err := plugin.Call(context.Background(), "prepare", nil, nil)
+	var res struct {
+		Network json.RawMessage `json:"network"`
+	}
+	err := plugin.Call(context.Background(), "prepare", nil, &res)
 	var ne *mygo.NativeError
 	if errors.As(err, &ne) && ne.Code == "Canceled" {
 		return ErrCanceled
+	}
+	if err == nil {
+		applySnapshot(res.Network)
 	}
 	return err
 }
@@ -102,7 +111,14 @@ func StartService(title string) error {
 	initState()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	return plugin.Call(ctx, "startService", map[string]any{"title": title}, nil)
+	var res struct {
+		Network json.RawMessage `json:"network"`
+	}
+	err := plugin.Call(ctx, "startService", map[string]any{"title": title}, &res)
+	if err == nil {
+		applySnapshot(res.Network)
+	}
+	return err
 }
 
 // StopService stops the foreground VPN service.
@@ -131,7 +147,8 @@ func Open(opts Options) (int, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	var res struct {
-		FD int `json:"fd"`
+		FD      int             `json:"fd"`
+		Network json.RawMessage `json:"network"`
 	}
 	err := plugin.Call(ctx, "open", map[string]any{
 		"title":     opts.Title,
@@ -143,6 +160,7 @@ func Open(opts Options) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	applySnapshot(res.Network)
 	return res.FD, nil
 }
 
@@ -193,4 +211,25 @@ func OnRevoke(fn func()) func() {
 		}
 		cbMu.Unlock()
 	}
+}
+
+// SetTheme informs the host's resume cover whether the app uses "light",
+// "dark", or "" (system) appearance.
+func SetTheme(theme string) {
+	initState()
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_ = plugin.Call(ctx, "setTheme", map[string]any{"theme": theme}, nil)
+	}()
+}
+
+// FrameShown dismisses the host's resume cover after Go has swapped the
+// first resumed frame onto the SurfaceView.
+func FrameShown() {
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_ = plugin.Call(ctx, "frameShown", nil, nil)
+	}()
 }

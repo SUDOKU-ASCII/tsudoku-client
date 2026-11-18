@@ -25,57 +25,75 @@ func (a *App) rulesPage(c *ui.Context, p *palette) {
 			if s.phase == running {
 				msg = tr("Loading the lists…")
 			}
-			slant(ui.Text(c, msg).Font(serif)).FontSize(22).TextColor(p.muted).Padding(32, 0)
+			padY := float32(32)
+			if stacked {
+				padY = 18
+			}
+			slant(ui.Text(c, msg).Font(serif)).FontSize(22).TextColor(p.muted).Padding(padY, 0)
 		}
 		for i := range s.lists {
 			listRow(c.Key(i), p, s, &s.lists[i], stacked || mobile)
 		}
 	}
-	editor := func() {
-		label(c, tr("Your rules")).TextColor(p.muted)
+	editorBody := func() {
 		ui.Text(c, tr("For nodes without rules of their own. One a line, a list's URL or a rule; none, the lists of mainland China.")).
 			FontSize(12).LineHeight(1.45).TextColor(p.muted)
 		ta := ui.TextArea(c, &v.rules).Font(mono).FontSize(11.5).Placeholder("+.example.com\n_DOMAIN-SUFFIX,github.com\n!DOMAIN-KEYWORD,telemetry").
 			Label(tr("Your rules"))
 		if stacked {
-			ta.Lines(5, 10)
+			ta.Lines(6, 12)
 		} else {
 			ta.Grow(1)
 		}
 		if ta.Changed() {
 			v.rulesDirty = true
 		}
-		ui.Row(c).Gap(14).Children(func() {
-			for _, k := range [...][2]string{{"", tr("direct")}, {"_", tr("proxy")}, {"!", tr("reject")}} {
-				ui.Row(c).Gap(5).Children(func() {
-					key := k[0]
-					if key == "" {
-						key = "·"
-					}
-					ui.Text(c, key).Font(mono).FontSize(11).TextColor(p.accent)
-					ui.Text(c, k[1]).FontSize(11).TextColor(p.muted)
-				})
-			}
-		})
-		ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
-			if ui.Button(c, tr("Revert")).Disabled(!v.rulesDirty).Clicked() {
-				v.rulesDirty = false
-			}
-			if ui.PrimaryButton(c, tr("Apply")).Disabled(!v.rulesDirty).Clicked() {
-				a.st.Settings.Rules = lines(v.rules)
-				v.rulesDirty = false
-				a.save()
-				a.restart()
-			}
-		})
+		legend := func() {
+			ui.Row(c).Gap(14).Children(func() {
+				for _, k := range [...][2]string{{"", tr("direct")}, {"_", tr("proxy")}, {"!", tr("reject")}} {
+					ui.Row(c).Gap(5).Children(func() {
+						key := k[0]
+						if key == "" {
+							key = "·"
+						}
+						ui.Text(c, key).Font(mono).FontSize(11).TextColor(p.accent).NoWrap()
+						ui.Text(c, k[1]).FontSize(11).TextColor(p.muted).NoWrap()
+					})
+				}
+			})
+		}
+		actions := func() {
+			ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
+				if ui.Button(c, tr("Revert")).Disabled(!v.rulesDirty).Clicked() {
+					v.rulesDirty = false
+				}
+				if ui.PrimaryButton(c, tr("Apply")).Disabled(!v.rulesDirty).Clicked() {
+					a.st.Settings.Rules = lines(v.rules)
+					v.rulesDirty = false
+					a.save()
+					a.restart()
+				}
+			})
+		}
+		if stacked {
+			ui.Row(c).Wrap().Gap(12).AlignItems(ui.Center).Children(func() {
+				ui.Box(c).Grow(1).Children(legend)
+				actions()
+			})
+		} else {
+			legend()
+			actions()
+		}
 	}
 	pt, px, pb := pagePad(c)
 	if stacked {
 		ui.Scroll(c).Fill().Children(func() {
-			ui.Column(c).Padding(pt, px, max(pb, 24)).Children(func() {
+			ui.Column(c).Padding(pt, px, max(pb, 28)).Children(func() {
 				pageHead(c, p, pageRules, nil)
+				section(c, p, "01", tr("Your rules"))
+				ui.Column(c).Padding(12, 0, 16).Gap(12).Children(editorBody)
+				section(c, p, "02", tr("Rule lists"))
 				ui.Column(c).Children(lists)
-				ui.Column(c).Padding(28, 0, 0).Gap(14).Children(editor)
 			})
 		})
 		return
@@ -87,7 +105,10 @@ func (a *App) rulesPage(c *ui.Context, p *palette) {
 				ui.Column(c).Children(lists)
 			})
 		})
-		ui.Column(c).Width(320).Padding(pt, 32, pb).Gap(14).BorderWidth(0, 0, 0, 1).BorderColor(p.rule).Children(editor)
+		ui.Column(c).Width(320).Padding(pt, 32, pb).Gap(14).BorderWidth(0, 0, 0, 1).BorderColor(p.rule).Children(func() {
+			label(c, tr("Your rules")).TextColor(p.muted)
+			editorBody()
+		})
 	})
 }
 

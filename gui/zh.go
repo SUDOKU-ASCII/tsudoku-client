@@ -28,12 +28,15 @@ var zhs = map[string]string{
 
 	// The pages.
 	"Overview":    "概览",
+	"Home":        "概览",
 	"Nodes":       "节点",
 	"Connections": "连接",
+	"Conns":       "连接",
 	"Rules":       "规则",
 	"Logs":        "日志",
 	"Usage":       "用量",
 	"Settings":    "设置",
+	"Prefs":       "设置",
 
 	// Overview.
 	"Status":                 "状态",
@@ -125,6 +128,7 @@ var zhs = map[string]string{
 
 	// Rules.
 	"Your rules": "你的规则",
+	"Rule lists": "规则列表",
 	"For nodes without rules of their own. One a line, a list's URL or a rule; none, the lists of mainland China.": "用于没有自带规则的节点。每行一条，规则列表的 URL 或单条规则；留空则用中国大陆的列表。",
 	"Connect, and the lists in use show here.": "连接后，正在使用的列表会显示在这里。",
 	"Loading the lists…":                       "正在加载列表…",

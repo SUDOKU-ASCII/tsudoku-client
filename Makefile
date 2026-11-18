@@ -4,8 +4,9 @@
 # the platform's resources, where mygo ships and signs it with the app.
 # On Android the core runs inside the app, through VpnService.
 
-PLATFORMS ?= darwin/universal windows/amd64 windows/arm64 linux/amd64 linux/arm64 android
-CORE      := CGO_ENABLED=0 go build -trimpath -ldflags "-s -w"
+PLATFORMS      ?= darwin/universal windows/amd64 windows/arm64 linux/amd64 linux/arm64 android
+export GOFLAGS := -tags=with_gvisor
+CORE           := CGO_ENABLED=0 go build -trimpath -ldflags "-s -w"
 
 .PHONY: test core app clean
 

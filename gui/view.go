@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/SUDOKU-ASCII/tsudoku-client/ctl"
+	"github.com/SUDOKU-ASCII/tsudoku-client/vpn"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
@@ -21,14 +22,14 @@ const (
 	pageSettings
 )
 
-var pages = [...]struct{ name, icon string }{
-	{"Overview", "gauge"},
-	{"Nodes", "server"},
-	{"Connections", "activity"},
-	{"Rules", "list-tree"},
-	{"Logs", "scroll-text"},
-	{"Usage", "chart-column"},
-	{"Settings", "settings-2"},
+var pages = [...]struct{ name, short, icon string }{
+	{"Overview", "Home", "gauge"},
+	{"Nodes", "Nodes", "server"},
+	{"Connections", "Conns", "activity"},
+	{"Rules", "Rules", "list-tree"},
+	{"Logs", "Logs", "scroll-text"},
+	{"Usage", "Usage", "chart-column"},
+	{"Settings", "Prefs", "settings-2"},
 }
 
 // view is what the window shows, beyond the session.
@@ -67,23 +68,33 @@ const (
 	bottomNavHeight = 58
 )
 
-// compact reports whether the window is narrow, as a phone held upright,
+// compact reports whether a mobile screen is narrow, as a phone held upright,
 // where the rail moves to a bar at the foot and pages stack into one column.
+// Desktop windows have a minimum width of 880 and always keep the desktop layout.
 func compact(c *ui.Context) bool {
+	if !mobile {
+		return false
+	}
 	w, _ := c.Size()
 	return w > 0 && w < 640
 }
 
-// medium reports whether the window is between a phone and a wide desktop,
+// medium reports whether a mobile screen is between a phone and a wide tablet,
 // as a tablet held upright, an unfolded foldable, or a phone on its side.
 func medium(c *ui.Context) bool {
+	if !mobile {
+		return false
+	}
 	w, _ := c.Size()
 	return w >= 640 && w < 960
 }
 
-// short reports whether vertical room is tight, as on a phone on its side
-// or in split-screen.
+// short reports whether vertical room on a mobile screen is tight, as on a
+// phone on its side or in split-screen.
 func short(c *ui.Context) bool {
+	if !mobile {
+		return false
+	}
 	_, h := c.Size()
 	return h > 0 && h < 500
 }
@@ -95,6 +106,10 @@ func (a *App) view(c *ui.Context) {
 	}
 	a.toasts = a.toasts[:0]
 	c.Root().Background(p.paper)
+	if a.resuming {
+		a.resuming = false
+		mygo.RunOnMain(vpn.FrameShown)
+	}
 
 	if compact(c) {
 		ui.Column(c).Fill().AlignItems(ui.Stretch).Children(func() {
@@ -165,10 +180,10 @@ func (a *App) masthead(c *ui.Context, p *palette) {
 		}
 		ui.Spacer(c)
 
-		status := ui.Row(c).Height(32).Padding(0, 4).Gap(7).Radius(4).AlignItems(ui.Center).
-			Cursor(ui.CursorPointer).Focusable().Shrink(1)
+		status := ui.Row(c).Height(30).Padding(0, 10).Gap(7).Radius(15).AlignItems(ui.Center).
+			Border(1, p.rule).Cursor(ui.CursorPointer).Focusable().Shrink(1)
 		if status.Pressed() || status.Hovered() {
-			status.Background(p.ink.Alpha(0.045))
+			status.Background(p.ink.Alpha(0.05))
 		}
 		status.Children(func() {
 			dot := ui.Box(c).Size(6, 6)
@@ -181,11 +196,9 @@ func (a *App) masthead(c *ui.Context, p *palette) {
 			}
 			dot.Background(col)
 			label(c, tr(phaseName[s.phase])).TextColor(p.ink)
-			if a.v.page != pageOverview {
-				if n := a.st.Node(a.st.Current); n != nil {
-					ui.Box(c).Size(3, 3).Radius(1.5).Background(p.muted.Alpha(0.55))
-					ui.Text(c, n.Name).FontSize(12).TextColor(p.muted).SingleLine().Shrink(1).MaxWidth(128)
-				}
+			if n := a.st.Node(a.st.Current); n != nil && a.v.page != pageOverview {
+				ui.Box(c).Size(3, 3).Radius(1.5).Background(p.muted.Alpha(0.55))
+				ui.Text(c, n.Name).FontSize(11.5).TextColor(p.muted).SingleLine().Shrink(1).MaxWidth(116)
 			}
 		})
 		if status.Clicked() {
@@ -206,11 +219,11 @@ func (a *App) bottomNav(c *ui.Context, p *palette) {
 	if bottom > 120 {
 		return
 	}
-	ui.Row(c).FillWidth().Padding(0, 4, bottom, 4).Margin(0, 0, -bottom, 0).
+	ui.Row(c).FillWidth().Padding(0, 2, bottom, 2).Margin(0, 0, -bottom, 0).
 		Background(p.paper).BorderWidth(1, 0, 0, 0).BorderColor(p.rule).Role(ui.RoleTabList).Children(func() {
 		for i, pg := range pages {
 			on := a.v.page == page(i)
-			it := ui.Column(c.Key(i)).Grow(1).Basis(0).Height(bottomNavHeight).AlignItems(ui.Center).Justify(ui.Center).Gap(5).
+			it := ui.Column(c.Key(i)).Grow(1).Basis(0).Height(bottomNavHeight).AlignItems(ui.Center).Justify(ui.Center).Gap(4).
 				Cursor(ui.CursorPointer).Focusable().Role(ui.RoleTab).Label(tr(pg.name)).Checked(on)
 			bg := ui.Transparent
 			if it.Pressed() {
@@ -222,15 +235,17 @@ func (a *App) bottomNav(c *ui.Context, p *palette) {
 				ink = p.ink
 			}
 			ink = it.AnimateColor("ink", ink, ui.Snappy)
-			mark := it.AnimateTo("mark", b2f(on), ui.Snappy)
+			weight := 400
+			if on {
+				weight = 600
+			}
 			it.Children(func() {
 				if on {
-					ui.Box(c.Key("mark")).Absolute().Top(0).Left(10).Right(10).Height(2).Background(p.accent).
+					ui.Box(c.Key("mark")).Absolute().Top(0).Left(8).Right(8).Height(2).Background(p.accent).
 						Transition(ui.ElementTransition{Animation: &ui.Snappy, Match: marker{"nav"}})
 				}
 				ui.Icon(c, icon[pg.icon]).FontSize(17.5).TextColor(ink)
-				ui.Text(c, fmt.Sprintf("%02d", i+1)).Font(mono).FontSize(9.5).FontFeatures("tnum").
-					TextColor(ink).Opacity(0.5 + 0.5*mark)
+				ui.Text(c, tr(pg.short)).FontSize(10).FontWeight(weight).TextColor(ink).SingleLine().NoWrap()
 			})
 			if it.Clicked() && !on {
 				mygo.Haptics.Selection()

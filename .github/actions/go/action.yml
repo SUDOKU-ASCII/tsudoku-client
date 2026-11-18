@@ -22,3 +22,4 @@ runs:
         fi
         git config --global url."https://x-access-token:$TOKEN@github.com/SUDOKU-ASCII/".insteadOf "https://github.com/SUDOKU-ASCII/"
         echo GOPRIVATE=github.com/SUDOKU-ASCII >> "$GITHUB_ENV"
+        echo GOFLAGS=-tags=with_gvisor >> "$GITHUB_ENV"

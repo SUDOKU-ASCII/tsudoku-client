@@ -1,6 +1,7 @@
 package dev.mygo
 
 import android.app.Activity
+import android.app.Application
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -8,6 +9,8 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.content.res.Configuration
+import android.graphics.Color
 import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
@@ -15,8 +18,12 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.net.VpnService
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import org.json.JSONArray
@@ -29,21 +36,23 @@ class VpnPlugin : MyGoPlugin {
     init {
         Handler(Looper.getMainLooper()).post {
             NetworkMonitor.start(PluginHost.context)
+            ResumeCover.install(PluginHost.context)
         }
     }
 
     override fun call(method: String, args: JSONObject, reply: PluginReply) {
         NetworkMonitor.start(PluginHost.context)
+        ResumeCover.install(PluginHost.context)
         when (method) {
             "prepare" -> {
                 val intent = VpnService.prepare(PluginHost.context)
                 if (intent == null) {
-                    reply.success(null)
+                    reply.success(JSONObject().put("network", NetworkMonitor.snapshot()))
                     return
                 }
                 PluginHost.startForResult(intent) { code, _ ->
                     if (code == Activity.RESULT_OK) {
-                        reply.success(null)
+                        reply.success(JSONObject().put("network", NetworkMonitor.snapshot()))
                     } else {
                         reply.failure(PluginFailure("Canceled", "VPN permission declined"))
                     }
@@ -54,13 +63,13 @@ class VpnPlugin : MyGoPlugin {
                 TsudokuVpnService.ensureStarted(
                     PluginHost.context,
                     title,
-                    onReady = { reply.success(null) },
+                    onReady = { reply.success(JSONObject().put("network", NetworkMonitor.snapshot())) },
                     onError = { reply.failure(PluginFailure("Service", it)) },
                 )
             }
             "open" -> {
                 val title = args.optString("title", "tsudoku")
-                val mtu = args.optInt("mtu", 9000)
+                val mtu = args.optInt("mtu", 1500)
                 val addresses = args.optJSONArray("addresses").toStrings()
                 val dns = args.optJSONArray("dns").toStrings()
                 val routes = args.optJSONArray("routes").toStrings()
@@ -71,7 +80,7 @@ class VpnPlugin : MyGoPlugin {
                         onReady = { svc ->
                             try {
                                 val fd = svc.openTun(mtu, addresses, dns, routes)
-                                reply.success(mapOf("fd" to fd))
+                                reply.success(JSONObject().put("fd", fd).put("network", NetworkMonitor.snapshot()))
                             } catch (e: PluginFailure) {
                                 reply.failure(e)
                             } catch (e: Exception) {
@@ -101,6 +110,14 @@ class VpnPlugin : MyGoPlugin {
             "network" -> {
                 reply.success(NetworkMonitor.snapshot())
             }
+            "setTheme" -> {
+                ResumeCover.setTheme(args.optString("theme", ""))
+                reply.success(null)
+            }
+            "frameShown" -> {
+                ResumeCover.frameShown()
+                reply.success(null)
+            }
             else -> reply.failure(PluginFailure("NoMethod", method))
         }
     }
@@ -116,17 +133,133 @@ private fun JSONArray?.toStrings(): List<String> {
     return out
 }
 
+/**
+ * Covers SurfaceView's empty buffer across stop/start transitions so returning
+ * from background shows the app's paper tone instead of a black hole-punch
+ * while EGL and shaders warm up.
+ */
+internal object ResumeCover : Application.ActivityLifecycleCallbacks {
+    private var installed = false
+    private var stopped = false
+    private var themePref = ""
+    private var cover: View? = null
+    private val handler = Handler(Looper.getMainLooper())
+    private val fallbackHide = Runnable { hide() }
+
+    fun install(context: Context) {
+        if (installed) return
+        val app = context.applicationContext as? Application ?: return
+        installed = true
+        app.registerActivityLifecycleCallbacks(this)
+    }
+
+    fun setTheme(pref: String) {
+        themePref = pref
+        val ctx = HostImpl.activity ?: PluginHost.context
+        cover?.setBackgroundColor(paperColor(ctx))
+    }
+
+    fun frameShown() {
+        handler.removeCallbacks(fallbackHide)
+        val v = cover ?: return
+        if (v.visibility != View.VISIBLE) return
+        // Defer one UI turn so SurfaceFlinger latches Go's swapped EGL buffer first.
+        v.post { hide() }
+    }
+
+    private fun paperColor(ctx: Context): Int {
+        val dark = when (themePref) {
+            "dark" -> true
+            "light" -> false
+            else -> (ctx.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        }
+        return if (dark) Color.parseColor("#22211E") else Color.parseColor("#F4F2EC")
+    }
+
+    private fun ensureCover(a: Activity): View? {
+        val content = a.findViewById<FrameLayout>(android.R.id.content) ?: return null
+        var v = cover
+        if (v == null || v.context !== a) {
+            (v?.parent as? ViewGroup)?.removeView(v)
+            v = View(a).apply {
+                isClickable = false
+                isFocusable = false
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                visibility = View.GONE
+            }
+            cover = v
+        }
+        if (v.parent !== content) {
+            (v.parent as? ViewGroup)?.removeView(v)
+            content.addView(v, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        }
+        v.setBackgroundColor(paperColor(a))
+        v.bringToFront()
+        return v
+    }
+
+    private fun show(a: Activity) {
+        handler.removeCallbacks(fallbackHide)
+        ensureCover(a)?.visibility = View.VISIBLE
+    }
+
+    private fun hide() {
+        handler.removeCallbacks(fallbackHide)
+        cover?.visibility = View.GONE
+    }
+
+    override fun onActivityCreated(a: Activity, savedInstanceState: Bundle?) {
+        if (a !is MyGoActivity) return
+        if (stopped) show(a)
+    }
+
+    override fun onActivityStarted(a: Activity) {
+        if (a !is MyGoActivity) return
+        if (stopped) {
+            stopped = false
+            show(a)
+            // Exit background mode before SurfaceCreated/Choreographer so the first VSYNC draws.
+            Go.ask(Event.background(false))
+            handler.postDelayed(fallbackHide, 450)
+        }
+    }
+
+    override fun onActivityResumed(a: Activity) {}
+    override fun onActivityPaused(a: Activity) {}
+
+    override fun onActivityStopped(a: Activity) {
+        if (a !is MyGoActivity) return
+        stopped = true
+        show(a)
+    }
+
+    override fun onActivitySaveInstanceState(a: Activity, outState: Bundle) {}
+
+    override fun onActivityDestroyed(a: Activity) {
+        if (a !is MyGoActivity) return
+        handler.removeCallbacks(fallbackHide)
+        if (cover?.context === a) {
+            (cover?.parent as? ViewGroup)?.removeView(cover)
+            cover = null
+        }
+    }
+}
+
 /** Tracks the active non-VPN underlying network for DNS, IPv6 and LAN reachability. */
 internal object NetworkMonitor {
     private var started = false
     private lateinit var cm: ConnectivityManager
     private val networks = LinkedHashSet<Network>()
+    @Volatile
     var current: Network? = null
         private set
+    @Volatile
     var dns: List<String> = emptyList()
         private set
+    @Volatile
     var has6: Boolean = false
         private set
+    @Volatile
     var lan: String = ""
         private set
 
@@ -149,6 +282,7 @@ internal object NetworkMonitor {
                 readLink(cm.getLinkProperties(active))
             }
         }
+        PluginHost.emit("vpn", "network", snapshot())
 
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
@@ -181,10 +315,8 @@ internal object NetworkMonitor {
                         publish()
                     }
                     override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
-                        if (current != network) {
-                            current = network
-                            publish()
-                        }
+                        current = network
+                        publish()
                     }
                     override fun onLinkPropertiesChanged(network: Network, lp: LinkProperties) {
                         current = network
@@ -246,11 +378,10 @@ internal object NetworkMonitor {
         }
     }
 
-    fun snapshot(): Map<String, Any> = mapOf(
-        "dns" to dns,
-        "has6" to has6,
-        "lan" to lan,
-    )
+    fun snapshot(): JSONObject = JSONObject()
+        .put("dns", JSONArray(dns))
+        .put("has6", has6)
+        .put("lan", lan)
 
     private fun isGlobalIPv6(a: InetAddress): Boolean {
         if (a !is Inet6Address) return false
@@ -338,7 +469,7 @@ class TsudokuVpnService : VpnService() {
         val openIntent = PendingIntent.getActivity(
             this,
             0,
-            Intent(this, MyGoActivity::class.java),
+            Intent(this, MyGoActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         b.setConfigureIntent(openIntent)
@@ -390,7 +521,7 @@ class TsudokuVpnService : VpnService() {
         val open = PendingIntent.getActivity(
             this,
             0,
-            Intent(this, MyGoActivity::class.java),
+            Intent(this, MyGoActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val disconnect = PendingIntent.getService(

@@ -108,6 +108,17 @@ func TestOverview(t *testing.T) {
 		snap(t, name, fakeApp(running).view, 1040, 680, dark)
 	}
 	snap(t, "overview-idle", fakeApp(idle).view, 1040, 680, false)
+	snap(t, "overview-min", fakeApp(running).view, 880, 580, false)
+	zh = true
+	az := fakeApp(running)
+	az.st.Settings.TUN = true
+	snap(t, "overview-min-zh", az.view, 880, 580, false)
+	az.v.page = pageRules
+	snap(t, "rules-min-zh", az.view, 880, 580, false)
+	az.v.page, az.v.lanIP = pageSettings, "192.168.1.24"
+	az.st.Settings.API = profile.API{Listen: "127.0.0.1:9090", Secret: "s3cret"}
+	snap(t, "settings-min-zh", az.view, 880, 580, false)
+	zh = false
 }
 
 func TestNodes(t *testing.T) {
@@ -268,9 +279,25 @@ func TestPhone(t *testing.T) {
 	aLogs.v.page = pageLogs
 	render("phone360-Logs", aLogs.view, 360, 780, false, 36, 0, 20, 0)
 	zh = true
-	azh := fakeApp(running)
-	azh.st.Settings.TUN = true
-	render("phone-zh-Overview", azh.view, 390, 844, false, 44, 0, 24, 0)
+	for _, pg := range []page{pageOverview, pageNodes, pageConns, pageRules, pageLogs, pageUsage, pageSettings} {
+		azh := fakeApp(running)
+		azh.path = "/data/user/0/io.github.sudokuascii.tsudoku/files/tsudoku/desktop.json"
+		azh.v.page, azh.v.lanIP = pg, "192.168.1.24"
+		azh.st.Settings.LAN, azh.st.Settings.TUN = true, true
+		azh.st.Settings.API = profile.API{Listen: "127.0.0.1:9090", Secret: "s3cret"}
+		azh.st.Nodes[1].Config.HTTPHT.Enable = true
+		azh.v.tests = map[string]*ctl.Delay{azh.st.Nodes[0].ID: {MS: 48}, azh.st.Nodes[1].ID: {MS: 412}, azh.st.Nodes[2].ID: {Error: "timeout"}}
+		h := 844
+		if pg == pageSettings {
+			h = 1320
+		}
+		render("phone-zh-"+pages[pg].name, azh.view, 390, h, false, 44, 0, 24, 0)
+	}
+	azhDirty := fakeApp(running)
+	azhDirty.v.page = pageSettings
+	render("", azhDirty.view, 390, 844, false, 44, 0, 24, 0)
+	azhDirty.v.prefs.port = "7890"
+	render("phone-zh-Settings-dirty", azhDirty.view, 390, 844, false, 44, 0, 24, 0)
 	zh = false
 
 	// Landscape phone.

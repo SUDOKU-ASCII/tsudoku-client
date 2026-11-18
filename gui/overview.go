@@ -26,10 +26,10 @@ func (a *App) overview(c *ui.Context, p *palette) {
 		}
 		minH := max(0, h-top-bottom-mastheadHeight-navH)
 		px := float32(20)
-		headSz := float32(48)
+		headSz := float32(46)
 		cellSz := float32(16)
 		if w > 0 && w < 375 {
-			px, headSz, cellSz = 16, 42, 15
+			px, headSz, cellSz = 16, 40, 15
 		}
 		boardW := 9 * cellSz
 		ui.Scroll(c).Fill().Children(func() {
@@ -39,7 +39,7 @@ func (a *App) overview(c *ui.Context, p *palette) {
 						label(c, "01 — "+tr("Status")).TextColor(p.muted)
 						a.headlineSize(c, p, headSz)
 					})
-					if bigSwitchSize(c, p, s.phase, 94, 48) {
+					if bigSwitchSize(c, p, s.phase, 92, 48) {
 						mygo.Haptics.Medium()
 						a.toggle()
 					}
@@ -48,20 +48,22 @@ func (a *App) overview(c *ui.Context, p *palette) {
 				a.subline(c, p)
 				ui.Box(c).Height(12)
 				hairline(c, p)
-				ui.Column(c).Grow(1).MinHeight(128).Padding(12, 0, 6).Children(func() {
-					a.traffic(c, p)
+				ui.Box(c).Padding(10, 0).Children(func() {
+					a.controlsAt(c, p, 0)
 				})
 				hairline(c, p)
-				ui.Row(c).Padding(12, 0).AlignItems(ui.Stretch).Children(func() {
+				ui.Column(c).Grow(1).MinHeight(120).Padding(12, 0, 6).Children(func() {
+					a.trafficMin(c, p, 96)
+				})
+				hairline(c, p)
+				ui.Row(c).Padding(12, 0, 2).AlignItems(ui.Stretch).Children(func() {
 					a.statsLedger(c, p)
 					ui.Box(c).Width(1).Background(p.rule)
-					ui.Column(c).Padding(7, 0, 0, 16).Gap(9).Children(func() {
+					ui.Column(c).Padding(4, 0, 0, 16).Gap(8).Children(func() {
 						label(c, tr("Puzzle")).TextColor(p.muted)
 						a.gridDraw(c, p, boardW, boardW)
 					})
 				})
-				hairline(c, p)
-				a.controls(c, p)
 			})
 		})
 		return
@@ -102,50 +104,61 @@ func (a *App) overview(c *ui.Context, p *palette) {
 	}
 
 	if medium(c) {
-		topPad := float32(48)
-		if mobile {
-			topPad = 36
-		}
-		ui.Column(c).Fill().Padding(topPad, 36, 24).Children(func() {
-			ui.Row(c).AlignItems(ui.End).Gap(20).Children(func() {
-				ui.Column(c).Grow(1).Shrink(1).Gap(12).Children(func() {
-					label(c, "01 — "+tr("Status")).TextColor(p.muted)
-					a.headlineSize(c, p, 68)
-					a.subline(c, p)
+		top, _, bottom, _ := c.SafeArea()
+		minH := max(0, h-top-bottom)
+		ui.Scroll(c).Fill().Children(func() {
+			ui.Column(c).MinHeight(minH).Padding(36, 36, 24).Children(func() {
+				ui.Row(c).AlignItems(ui.End).Gap(20).Children(func() {
+					ui.Column(c).Grow(1).Shrink(1).Gap(12).Children(func() {
+						label(c, "01 — "+tr("Status")).TextColor(p.muted)
+						a.headlineSize(c, p, 68)
+						a.subline(c, p)
+					})
+					if bigSwitch(c, p, s.phase) {
+						mygo.Haptics.Medium()
+						a.toggle()
+					}
 				})
-				if bigSwitch(c, p, s.phase) {
-					mygo.Haptics.Medium()
-					a.toggle()
-				}
-			})
-			ui.Box(c).Height(22)
-			hairline(c, p)
-			ui.Column(c).Grow(1).MinHeight(180).Padding(20, 0, 12).Children(func() {
-				a.traffic(c, p)
-			})
-			hairline(c, p)
-			ui.Row(c).Padding(18, 0).AlignItems(ui.Stretch).Children(func() {
-				ui.Column(c).Grow(1).Basis(0).Padding(0, 28, 0, 0).Children(func() {
-					a.statsGrid(c, p, 28)
+				ui.Box(c).Height(20)
+				hairline(c, p)
+				ui.Box(c).Padding(14, 0).Children(func() {
+					a.controlsAt(c, p, 0)
 				})
-				ui.Box(c).Width(1).Background(p.rule)
-				ui.Column(c).Padding(0, 0, 0, 28).Children(func() {
-					a.gridFixed(c, p, 9*21)
+				hairline(c, p)
+				ui.Column(c).Grow(1).MinHeight(168).Padding(20, 0, 12).Children(func() {
+					a.traffic(c, p)
+				})
+				hairline(c, p)
+				ui.Row(c).Padding(18, 0, 4).AlignItems(ui.Stretch).Children(func() {
+					ui.Column(c).Grow(1).Basis(0).Padding(0, 28, 0, 0).Children(func() {
+						a.statsGrid(c, p, 28)
+					})
+					ui.Box(c).Width(1).Background(p.rule)
+					ui.Column(c).Padding(0, 0, 0, 28).Children(func() {
+						a.gridFixed(c, p, 9*21)
+					})
 				})
 			})
-			hairline(c, p)
-			a.controls(c, p)
 		})
 		return
 	}
 
 	topPad := float32(56)
+	headGap := float32(14)
+	afterHead := float32(24)
+	midPad := float32(20)
+	minChart := float32(120)
+	statsPad := float32(16)
+	ctlPad := float32(16)
 	if mobile {
 		topPad = 36
+	} else if h > 0 && h < 640 {
+		// Keep all sections and bottom controls unclipped down to MinHeight (580).
+		topPad, headGap, afterHead, midPad, minChart, statsPad, ctlPad = 40, 10, 16, 14, 96, 12, 12
 	}
 	ui.Column(c).Fill().Padding(topPad, 48, 24).Children(func() {
 		ui.Row(c).AlignItems(ui.End).Gap(24).Children(func() {
-			ui.Column(c).Grow(1).Gap(14).Children(func() {
+			ui.Column(c).Grow(1).Gap(headGap).Children(func() {
 				label(c, "01 — "+tr("Status")).TextColor(p.muted)
 				a.headline(c, p)
 				a.subline(c, p)
@@ -155,16 +168,16 @@ func (a *App) overview(c *ui.Context, p *palette) {
 				a.toggle()
 			}
 		})
-		ui.Box(c).Height(24)
+		ui.Box(c).Height(afterHead)
 		hairline(c, p)
-		ui.Row(c).Gap(40).Padding(20, 0).AlignItems(ui.Stretch).Grow(1).Children(func() {
-			a.traffic(c, p)
+		ui.Row(c).Gap(40).Padding(midPad, 0).AlignItems(ui.Stretch).Grow(1).Children(func() {
+			a.trafficMin(c, p, minChart)
 			a.grid(c, p)
 		})
 		hairline(c, p)
-		a.stats(c, p)
+		a.statsPad(c, p, statsPad)
 		hairline(c, p)
-		a.controls(c, p)
+		a.controlsAt(c, p, ctlPad)
 	})
 }
 
@@ -198,7 +211,7 @@ func (a *App) headlineSize(c *ui.Context, p *palette, sz float32) {
 func (a *App) subline(c *ui.Context, p *palette) {
 	s := a.ses
 	n := a.st.Node(a.st.Current)
-	ui.Row(c).Gap(10).Height(20).Children(func() {
+	ui.Row(c).Gap(10).Height(20).AlignItems(ui.Center).Children(func() {
 		if n == nil {
 			l := ui.Text(c, tr("Add a node to begin →")).FontSize(14).TextColor(p.accent).Cursor(ui.CursorPointer)
 			if l.Clicked() {
@@ -206,9 +219,22 @@ func (a *App) subline(c *ui.Context, p *palette) {
 			}
 			return
 		}
-		ui.Text(c, n.Name).FontSize(14).FontWeight(500).SingleLine()
-		dot(c, p)
-		ui.Text(c, n.Config.Server).Font(mono).FontSize(12).TextColor(p.muted).SingleLine().Shrink(1)
+		if mobile {
+			pick := ui.Row(c).Gap(8).AlignItems(ui.Center).Cursor(ui.CursorPointer).Shrink(1)
+			pick.Children(func() {
+				ui.Text(c, n.Name).FontSize(14).FontWeight(500).SingleLine()
+				dot(c, p)
+				ui.Text(c, n.Config.Server).Font(mono).FontSize(12).TextColor(p.muted).SingleLine().Shrink(1)
+			})
+			if pick.Clicked() {
+				mygo.Haptics.Selection()
+				a.goTo(pageNodes)
+			}
+		} else {
+			ui.Text(c, n.Name).FontSize(14).FontWeight(500).SingleLine()
+			dot(c, p)
+			ui.Text(c, n.Config.Server).Font(mono).FontSize(12).TextColor(p.muted).SingleLine().Shrink(1)
+		}
 		if s.err != "" {
 			dot(c, p)
 			ui.Text(c, tr(s.err)).FontSize(13).TextColor(p.danger).SingleLine().Shrink(1)
@@ -310,7 +336,7 @@ func (a *App) trafficMin(c *ui.Context, p *palette, minH float32) {
 			speed(c, p, "arrow-down", float64(cur.down), p.ink)
 			speed(c, p, "arrow-up", float64(cur.up), p.accent)
 		})
-		box := ui.Box(c).Grow(1).MinHeight(minH)
+		box := ui.Box(c).Grow(1).MinHeight(minH).Background(p.paper).Cache()
 		peak := float32(0)
 		for i := range span {
 			v := s.rate.last(i)
@@ -355,6 +381,7 @@ func (a *App) dots(pt *ui.Painter, r ui.Rect, p *palette, top float32) {
 	x0 := r.X + r.W - float32(cols)*pitch + (pitch-g.Advance)/2 - g.X
 	y0 := r.Y + r.H - (pitch-m.Ascent+m.Descent)/2 // the bottom row's baseline
 	n := min(a.ses.rate.n, cols)
+	faint := p.ink.Alpha(0.06)
 	for col := range cols {
 		var v sample
 		if i := cols - 1 - col; i < n {
@@ -365,7 +392,7 @@ func (a *App) dots(pt *ui.Painter, r ui.Rect, p *palette, top float32) {
 		h := max(d, u)
 		x := x0 + float32(col)*pitch
 		for row := range rows {
-			k := p.ink.Alpha(0.06)
+			k := faint
 			switch {
 			case float32(row)+0.5 < u, row == 0 && u > 0:
 				k = p.accent
@@ -441,26 +468,46 @@ func (a *App) gridFixed(c *ui.Context, p *palette, side float32) {
 	})
 }
 
+type gridMetrics struct {
+	cell float32
+	zh   bool
+	wh   [10][2][2]float32
+}
+
+var gridDigits = [10]string{"", "1", "2", "3", "4", "5", "6", "7", "8", "9"}
+
 func (a *App) gridDraw(c *ui.Context, p *palette, fixed, minH float32) {
 	z := &a.v.puzzle
 	if z.n == 0 {
 		z.next()
 	}
-	box := ui.Box(c)
+	box := ui.Box(c).Background(p.paper).Cache()
 	if fixed > 0 {
 		box.Size(fixed, fixed)
 	} else {
 		box.Grow(1).Shrink(1).MinHeight(minH)
 	}
+	gm := ui.Local(box, "gm", func() gridMetrics { return gridMetrics{} })
 	box.Draw(func(pt *ui.Painter, r ui.Rect) {
 		cell := float32(int(min(r.W, r.H) / 9))
+		sz := cell * 17 / 24
+		if gm.cell != cell || gm.zh != zh {
+			gm.cell, gm.zh = cell, zh
+			for d := 1; d <= 9; d++ {
+				w0, h0 := pt.MeasureText(0, ui.Span{Text: gridDigits[d], Font: serif, Size: sz})
+				w1, h1 := pt.MeasureText(0, ui.Span{Text: gridDigits[d], Font: serif, Size: sz, Weight: 600})
+				gm.wh[d][0] = [2]float32{w0, h0}
+				gm.wh[d][1] = [2]float32{w1, h1}
+			}
+		}
 		r = ui.Rect{X: r.X, Y: r.Y, W: 9 * cell, H: 9 * cell}
 		for i, d := range z.cells {
 			if d == 0 {
 				continue
 			}
 			x, y := r.X+float32(i%9)*cell, r.Y+float32(i/9)*cell
-			sp := ui.Span{Text: string(rune('0' + d)), Font: serif, Size: cell * 17 / 24, Color: p.muted}
+			sp := ui.Span{Text: gridDigits[d], Font: serif, Size: sz, Color: p.muted}
+			bold := 0
 			switch {
 			case i == z.wrong:
 				pt.Fill(ui.Rect{X: x, Y: y, W: cell, H: cell}, p.danger.Alpha(0.12), 0)
@@ -469,10 +516,10 @@ func (a *App) gridDraw(c *ui.Context, p *palette, fixed, minH float32) {
 				pt.Fill(ui.Rect{X: x, Y: y, W: cell, H: cell}, p.accent, 0)
 				sp.Color = ui.Hex("#121211")
 			case z.clue[i]:
-				sp.Weight, sp.Color = 600, p.ink
+				sp.Weight, sp.Color, bold = 600, p.ink, 1
 			}
-			w, h := pt.MeasureText(0, sp)
-			pt.RichText(x+(cell-w)/2, y+(cell-h)/2, 0, sp)
+			wh := gm.wh[d][bold]
+			pt.RichText(x+(cell-wh[0])/2, y+(cell-wh[1])/2, 0, sp)
 		}
 		for i := 1; i < 9; i++ {
 			col := p.faint
@@ -511,12 +558,22 @@ func (a *App) statCells() [4]statCell {
 	return cells
 }
 
+// liveFigure draws a 1-Hz session counter; on mobile, skipping continuous
+// numeric roll animations avoids ~65 full-surface redraws every second.
+func liveFigure(c *ui.Context, s string, size float32) ui.Element {
+	e := figure(c, s, size)
+	if !mobile {
+		e.ContentTransition(ui.ContentTransition{Numeric: true})
+	}
+	return e
+}
+
 // statsLedger stacks the four session figures beside the sudoku on a phone.
 func (a *App) statsLedger(c *ui.Context, p *palette) {
 	cells := a.statCells()
 	ui.Column(c).Grow(1).Shrink(1).Padding(0, 16, 0, 0).Justify(ui.SpaceBetween).Children(func() {
 		for i, x := range cells {
-			pt, pb := float32(9), float32(9)
+			pt, pb := float32(8), float32(8)
 			switch i {
 			case 0:
 				pt = 2
@@ -530,7 +587,7 @@ func (a *App) statsLedger(c *ui.Context, p *palette) {
 			row.Children(func() {
 				label(c, tr(x.name)).TextColor(p.muted).Grow(1)
 				ui.Row(c).Gap(3).AlignItems(ui.Baseline).Children(func() {
-					figure(c, x.n, 19).ContentTransition(ui.ContentTransition{Numeric: true})
+					liveFigure(c, x.n, 19)
 					if x.u != "" {
 						ui.Text(c, x.u).Font(mono).FontSize(9.5).TextColor(p.muted)
 					}
@@ -553,7 +610,7 @@ func (a *App) statsGrid(c *ui.Context, p *palette, sz float32) {
 		ui.Column(c.Key(i)).Grow(1).Basis(0).Gap(10).Padding(topPad, 0, botPad, pad).Children(func() {
 			label(c, tr(x.name)).TextColor(p.muted)
 			ui.Row(c).Gap(4).AlignItems(ui.Baseline).Children(func() {
-				figure(c, x.n, sz).ContentTransition(ui.ContentTransition{Numeric: true})
+				liveFigure(c, x.n, sz)
 				ui.Text(c, x.u).Font(mono).FontSize(10).TextColor(p.muted)
 			})
 		})
@@ -581,7 +638,7 @@ func (a *App) statsCompactRow(c *ui.Context, p *palette) {
 			ui.Column(c.Key(i)).Grow(1).Basis(0).Gap(4).Padding(0, px, 0, px).Children(func() {
 				label(c, tr(x.name)).TextColor(p.muted)
 				ui.Row(c).Gap(4).AlignItems(ui.Baseline).Children(func() {
-					figure(c, x.n, 20).ContentTransition(ui.ContentTransition{Numeric: true})
+					liveFigure(c, x.n, 20)
 					ui.Text(c, x.u).Font(mono).FontSize(9.5).TextColor(p.muted)
 				})
 			})
@@ -591,8 +648,12 @@ func (a *App) statsCompactRow(c *ui.Context, p *palette) {
 
 // stats are the session's figures, in a row of columns.
 func (a *App) stats(c *ui.Context, p *palette) {
+	a.statsPad(c, p, 16)
+}
+
+func (a *App) statsPad(c *ui.Context, p *palette, py float32) {
 	cells := a.statCells()
-	ui.Row(c).Padding(16, 0).Dividers(1, p.rule).Gap(0).Children(func() {
+	ui.Row(c).Padding(py, 0).Dividers(1, p.rule).Gap(0).Children(func() {
 		for i, x := range cells {
 			ui.Column(c.Key(i)).Grow(1).Basis(0).Gap(8).PaddingX(func() float32 {
 				if i == 0 {
@@ -602,7 +663,7 @@ func (a *App) stats(c *ui.Context, p *palette) {
 			}()).Children(func() {
 				label(c, tr(x.name)).TextColor(p.muted)
 				ui.Row(c).Gap(4).AlignItems(ui.Baseline).Children(func() {
-					figure(c, x.n, 26).ContentTransition(ui.ContentTransition{Numeric: true})
+					liveFigure(c, x.n, 26)
 					ui.Text(c, x.u).Font(mono).FontSize(10).TextColor(p.muted)
 				})
 			})
@@ -613,11 +674,15 @@ func (a *App) stats(c *ui.Context, p *palette) {
 // controls are the settings changed most: the routing, the TUN and the
 // system proxy.
 func (a *App) controls(c *ui.Context, p *palette) {
-	set := &a.st.Settings
 	topPad := float32(16)
 	if compact(c) || short(c) {
 		topPad = 12
 	}
+	a.controlsAt(c, p, topPad)
+}
+
+func (a *App) controlsAt(c *ui.Context, p *palette, topPad float32) {
+	set := &a.st.Settings
 	ui.Row(c).Wrap().Padding(topPad, 0, 0).Gap(16).AlignItems(ui.Center).Children(func() {
 		ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
 			label(c, tr("Mode")).TextColor(p.muted)
@@ -631,9 +696,7 @@ func (a *App) controls(c *ui.Context, p *palette) {
 				a.setMode(modeNames[m].mode)
 			}
 		})
-		if !compact(c) || mobile {
-			ui.Spacer(c)
-		}
+		ui.Spacer(c)
 		ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
 			label(c, tr("TUN")).TextColor(p.muted)
 			tun := set.TUN

@@ -28,7 +28,7 @@ func newPhysical() (*physical, error) {
 // prepareTUN establishes the TUN through Android's VpnService and gives its
 // file descriptor to sing-tun.
 func (p *physical) prepareTUN(opts *tun.Options, title string) error {
-	opts.MTU = 9000
+	opts.MTU = 1500
 	opts.InterfaceFinder = p.finder
 	opts.EXP_ExternalConfiguration = true
 	routes, err := opts.BuildAutoRouteRanges(false)

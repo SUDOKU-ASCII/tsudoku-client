@@ -32,6 +32,7 @@ type App struct {
 	awake      func()       // ends the activity that keeps App Nap off, while the window is hidden
 	usageTimer *time.Timer  // coalesces writes of usage.json while traffic flows
 	suspended  bool         // the screen is off or the app is in the background
+	resuming   bool         // waiting to swap the first frame after resume on Android
 	quitting   bool
 	again      bool // the settings changed while a core started: restart it once ready
 
@@ -95,15 +96,16 @@ func (a *App) ready() error {
 
 	login := mygo.App.WasOpenedAtLogin()
 	a.win = mygo.NewWindow(mygo.WindowOptions{
-		Title:         "tsudoku",
-		Width:         1040,
-		Height:        680,
-		MinWidth:      880,
-		MinHeight:     580,
-		StateKey:      "main",
-		TitleBarStyle: mygo.TitleBarHidden,
-		Hidden:        login,
-		Content:       ui.View(a.view),
+		Title:           "tsudoku",
+		Width:           1040,
+		Height:          680,
+		MinWidth:        880,
+		MinHeight:       580,
+		StateKey:        "main",
+		TitleBarStyle:   mygo.TitleBarHidden,
+		BackgroundColor: "light-dark(#F4F2EC, #22211E)",
+		Hidden:          login,
+		Content:         ui.View(a.view),
 	})
 	if runtime.GOOS != "android" {
 		a.makeTray()
@@ -123,7 +125,9 @@ func (a *App) ready() error {
 	mygo.App.OnQuitCanceled(func() { a.quitting = false })
 	mygo.App.OnWillQuit(func(*mygo.QuitEvent) { a.close() })
 	mygo.App.OnSecondInstance(func([]string, string) { a.show() })
-	mygo.App.OnActivate(func(bool) { a.show() })
+	if runtime.GOOS != "android" {
+		mygo.App.OnActivate(func(bool) { a.show() })
+	}
 	mygo.App.OnOpenURL(func(u string) {
 		a.paste(u)
 		a.v.page = pageNodes
@@ -136,6 +140,9 @@ func (a *App) ready() error {
 	})
 	mygo.Power.OnResume(func() {
 		a.suspended = false
+		if runtime.GOOS == "android" {
+			a.resuming = true
+		}
 		a.syncQuiet()
 		a.poll()
 		a.win.Invalidate()

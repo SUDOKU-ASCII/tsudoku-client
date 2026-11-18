@@ -81,10 +81,15 @@ func logRow(c *ui.Context, p *palette, l *ctl.Log) {
 	case 3:
 		col = p.danger
 	}
-	ui.Row(c).Padding(5, 4).Gap(14).AlignItems(ui.Start).Children(func() {
+	gap := float32(14)
+	lvlW := float32(40)
+	if compact(c) {
+		gap, lvlW = 8, 36
+	}
+	ui.Row(c).Padding(5, 4).Gap(gap).AlignItems(ui.Start).Children(func() {
 		ui.Text(c, l.Time.Format("15:04:05")).Font(mono).FontSize(11).TextColor(p.muted).NoWrap()
 		ui.Text(c, levelName[levelRank[l.Level]]).Font(mono).FontSize(10).
-			LetterSpacing(0.6).TextColor(col).Width(40).Margin(1, 0, 0, 0)
+			LetterSpacing(0.6).TextColor(col).Width(lvlW).Margin(1, 0, 0, 0)
 		msg := ui.Text(c, l.Message).Font(mono).FontSize(11.5).LineHeight(1.45).Grow(1).Shrink(1).Selectable()
 		if levelRank[l.Level] >= 3 {
 			msg.TextColor(p.danger)

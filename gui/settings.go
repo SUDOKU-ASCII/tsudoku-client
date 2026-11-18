@@ -87,11 +87,20 @@ func (a *App) settingsPage(c *ui.Context, p *palette) {
 				a.tunPrefs(c, p, s, d)
 				a.apiPrefs(c, p, s, d)
 				part(c, p, "05", tr("Logs"), func() {
-					row(c, p, tr("Level"), "", func() {
-						if l, ok := choice(c, p, "log", logIndex(s.Log), tr("Errors"), tr("Warnings"), tr("Info"), tr("Debug")); ok {
-							a.setLog(logLevels[l])
-						}
-					})
+					if compact(c) {
+						ui.Column(c.Key("Level")).Padding(16, 0).Gap(10).BorderWidth(0, 0, 1, 0).BorderColor(p.faint).Children(func() {
+							name(c, tr("Level"), "")
+							if l, ok := choice(c, p, "log", logIndex(s.Log), tr("Errors"), tr("Warnings"), tr("Info"), tr("Debug")); ok {
+								a.setLog(logLevels[l])
+							}
+						})
+					} else {
+						row(c, p, tr("Level"), "", func() {
+							if l, ok := choice(c, p, "log", logIndex(s.Log), tr("Errors"), tr("Warnings"), tr("Info"), tr("Debug")); ok {
+								a.setLog(logLevels[l])
+							}
+						})
+					}
 				})
 				a.about(c, p)
 			})
@@ -102,19 +111,38 @@ func (a *App) settingsPage(c *ui.Context, p *palette) {
 			if mobile && !compact(c) {
 				botPad = max(14, bot+8)
 			}
-			ui.Row(c.Key("apply")).Padding(14, px, botPad, px).Gap(10).AlignItems(ui.Center).
-				Background(p.paper).BorderWidth(1, 0, 0, 0).BorderColor(p.rule).
-				Transition(ui.ElementTransition{Animation: &ui.Smooth, Enter: &ui.Motion{Y: 24, Opacity: 0}, Exit: &ui.Motion{Y: 24, Opacity: 0}}).
-				Children(func() {
-					ui.Box(c).Size(7, 7).Background(p.accent)
-					ui.Text(c, tr("Changes not applied. Applying starts the connection again.")).FontSize(13).TextColor(p.muted).Grow(1).Shrink(1)
-					if ui.Button(c, tr("Revert")).Clicked() {
-						*d = saved
-					}
-					if ui.PrimaryButton(c, tr("Apply")).Clicked() {
-						a.apply(*d)
-					}
-				})
+			bar := ui.ElementTransition{Animation: &ui.Smooth, Enter: &ui.Motion{Y: 24, Opacity: 0}, Exit: &ui.Motion{Y: 24, Opacity: 0}}
+			if compact(c) {
+				ui.Column(c.Key("apply")).Padding(12, px, 12, px).Gap(10).
+					Background(p.paper).BorderWidth(1, 0, 0, 0).BorderColor(p.rule).Transition(bar).
+					Children(func() {
+						ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+							ui.Box(c).Size(7, 7).Background(p.accent)
+							ui.Text(c, tr("Changes not applied. Applying starts the connection again.")).FontSize(12.5).TextColor(p.muted).Grow(1).Shrink(1)
+						})
+						ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
+							if ui.Button(c, tr("Revert")).Clicked() {
+								*d = saved
+							}
+							if ui.PrimaryButton(c, tr("Apply")).Clicked() {
+								a.apply(*d)
+							}
+						})
+					})
+			} else {
+				ui.Row(c.Key("apply")).Padding(14, px, botPad, px).Gap(10).AlignItems(ui.Center).
+					Background(p.paper).BorderWidth(1, 0, 0, 0).BorderColor(p.rule).Transition(bar).
+					Children(func() {
+						ui.Box(c).Size(7, 7).Background(p.accent)
+						ui.Text(c, tr("Changes not applied. Applying starts the connection again.")).FontSize(13).TextColor(p.muted).Grow(1).Shrink(1)
+						if ui.Button(c, tr("Revert")).Clicked() {
+							*d = saved
+						}
+						if ui.PrimaryButton(c, tr("Apply")).Clicked() {
+							a.apply(*d)
+						}
+					})
+			}
 		}
 	})
 }
@@ -196,19 +224,21 @@ func (a *App) tunPrefs(c *ui.Context, p *palette, s *profile.Settings, d *prefs)
 				a.restart()
 			}
 		})
-		row(c, p, tr("Stack"), "", func() {
-			i := 0
-			if s.Stack == "system" {
-				i = 1
-			}
-			if i, ok := choice(c, p, "stack", i, tr("Built-in"), tr("System")); ok {
-				s.Stack = [...]string{"", "system"}[i]
-				a.save()
-				if s.TUN {
-					a.restart()
+		if !mobile {
+			row(c, p, tr("Stack"), "", func() {
+				i := 0
+				if s.Stack == "system" {
+					i = 1
 				}
-			}
-		})
+				if i, ok := choice(c, p, "stack", i, tr("Built-in"), tr("System")); ok {
+					s.Stack = [...]string{"", "system"}[i]
+					a.save()
+					if s.TUN {
+						a.restart()
+					}
+				}
+			})
+		}
 		ui.Column(c).Padding(16, 0).Gap(10).BorderWidth(0, 0, 1, 0).BorderColor(p.faint).Children(func() {
 			name(c, tr("DNS servers"), "")
 			ui.TextArea(c, &d.dns).Lines(2, 6).Font(mono).FontSize(12).
@@ -220,33 +250,58 @@ func (a *App) tunPrefs(c *ui.Context, p *palette, s *profile.Settings, d *prefs)
 func (a *App) apiPrefs(c *ui.Context, p *palette, s *profile.Settings, d *prefs) {
 	narrow := compact(c)
 	part(c, p, "04", tr("External API"), func() {
-		row(c, p, tr("Listen"), "", func() {
-			slot(c, func() {
-				underline(c, p, &d.listen).Font(mono).Grow(1).Placeholder("127.0.0.1:9090").Label(tr("Listen"))
-				if !narrow {
+		if narrow {
+			ui.Column(c.Key("Listen")).Padding(14, 0).Gap(6).BorderWidth(0, 0, 1, 0).BorderColor(p.faint).Children(func() {
+				name(c, tr("Listen"), "")
+				underline(c, p, &d.listen).Font(mono).Placeholder("127.0.0.1:9090").Label(tr("Listen"))
+			})
+			ui.Column(c.Key("Secret")).Padding(14, 0).Gap(6).BorderWidth(0, 0, 1, 0).BorderColor(p.faint).Children(func() {
+				name(c, tr("Secret"), "")
+				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+					in := underline(c, p, &d.secret).Font(mono).Grow(1).Label(tr("Secret"))
+					if !a.v.showSecret {
+						in.Password()
+					}
+					ic, tip := "eye", tr("Show")
+					if a.v.showSecret {
+						ic, tip = "eye-off", tr("Hide")
+					}
+					if iconButton(c, p, ic, tip) {
+						a.v.showSecret = !a.v.showSecret
+					}
+					if iconButton(c, p, "refresh-cw", tr("Make one")) {
+						d.secret = secret()
+						a.v.showSecret = true
+					}
+				})
+			})
+		} else {
+			row(c, p, tr("Listen"), "", func() {
+				slot(c, func() {
+					underline(c, p, &d.listen).Font(mono).Grow(1).Placeholder("127.0.0.1:9090").Label(tr("Listen"))
 					ui.Box(c).Width(64)
-				}
+				})
 			})
-		})
-		row(c, p, tr("Secret"), "", func() {
-			slot(c, func() {
-				in := underline(c, p, &d.secret).Font(mono).Grow(1).Label(tr("Secret"))
-				if !a.v.showSecret {
-					in.Password()
-				}
-				ic, tip := "eye", tr("Show")
-				if a.v.showSecret {
-					ic, tip = "eye-off", tr("Hide")
-				}
-				if iconButton(c, p, ic, tip) {
-					a.v.showSecret = !a.v.showSecret
-				}
-				if iconButton(c, p, "refresh-cw", tr("Make one")) {
-					d.secret = secret()
-					a.v.showSecret = true
-				}
+			row(c, p, tr("Secret"), "", func() {
+				slot(c, func() {
+					in := underline(c, p, &d.secret).Font(mono).Grow(1).Label(tr("Secret"))
+					if !a.v.showSecret {
+						in.Password()
+					}
+					ic, tip := "eye", tr("Show")
+					if a.v.showSecret {
+						ic, tip = "eye-off", tr("Hide")
+					}
+					if iconButton(c, p, ic, tip) {
+						a.v.showSecret = !a.v.showSecret
+					}
+					if iconButton(c, p, "refresh-cw", tr("Make one")) {
+						d.secret = secret()
+						a.v.showSecret = true
+					}
+				})
 			})
-		})
+		}
 		if !mobile {
 			row(c, p, tr("Dashboard"), "", func() {
 				slot(c, func() {
@@ -254,9 +309,7 @@ func (a *App) apiPrefs(c *ui.Context, p *palette, s *profile.Settings, d *prefs)
 					if iconButton(c, p, "folder-open", tr("Choose…")) {
 						a.chooseFolder(d)
 					}
-					if !narrow {
-						ui.Box(c).Width(30)
-					}
+					ui.Box(c).Width(30)
 				})
 			})
 		}
@@ -289,15 +342,19 @@ func (a *App) about(c *ui.Context, p *palette) {
 			version = "dev"
 		}
 		row(c, p, "tsudoku "+version, "", nil)
-		var openDir func()
-		if !mobile {
-			openDir = func() {
-				if ui.Button(c, tr("Show")).Clicked() {
-					mygo.Shell.ShowItemInFolder(a.path)
-				}
-			}
+		dir := filepath.Dir(a.path)
+		if mobile {
+			ui.Column(c.Key("Data")).Padding(16, 0).Gap(6).BorderWidth(0, 0, 1, 0).BorderColor(p.faint).Children(func() {
+				ui.Text(c, tr("Data")).FontSize(14).FontWeight(500)
+				ui.Text(c, dir).Font(mono).FontSize(11).LineHeight(1.4).TextColor(p.muted).Selectable()
+			})
+			return
 		}
-		row(c, p, tr("Data"), filepath.Dir(a.path), openDir)
+		row(c, p, tr("Data"), dir, func() {
+			if ui.Button(c, tr("Show")).Clicked() {
+				mygo.Shell.ShowItemInFolder(a.path)
+			}
+		})
 	})
 }
 
@@ -315,8 +372,8 @@ func (a *App) chooseFolder(d *prefs) {
 // rows to the right; stacked on a phone or an upright tablet.
 func part(c *ui.Context, p *palette, n, title string, rows func()) {
 	if compact(c) || medium(c) {
-		ui.Column(c.Key(n)).Padding(22, 0, 4).Gap(6).Children(func() {
-			ui.Row(c).Gap(8).AlignItems(ui.Baseline).Children(func() {
+		ui.Column(c.Key(n)).Padding(24, 0, 4).Gap(6).Children(func() {
+			ui.Row(c).Gap(8).Padding(0, 0, 6).BorderWidth(0, 0, 1, 0).BorderColor(p.rule).AlignItems(ui.Baseline).Children(func() {
 				ui.Text(c, n).Font(mono).FontSize(10).TextColor(p.accent)
 				ui.Text(c, title).Font(serif).FontSize(22).LineHeight(1.05)
 			})
@@ -351,9 +408,10 @@ func row(c *ui.Context, p *palette, title, value string, control func()) {
 // slot is the room of a typed setting's input and its buttons, the same
 // in each row, so that the inputs line up.
 func slot(c *ui.Context, f func()) {
+	winW, _ := c.Size()
 	w := float32(280)
-	if compact(c) {
-		w = 188
+	if winW > 0 && winW < 960 {
+		w = 240
 	}
 	ui.Row(c).Width(w).Gap(4).AlignItems(ui.Center).Children(f)
 }
@@ -405,18 +463,19 @@ func secret() string {
 // lanIP is this computer's address on its local network, or "": the
 // first private IPv4 address that is not a TUN's.
 func lanIP() string {
-	if ip := vpn.LANIP(); ip != "" {
-		return ip
+	if mobile {
+		return vpn.LANIP()
 	}
 	addrs, _ := net.InterfaceAddrs()
 	fake := netip.MustParsePrefix("198.18.0.0/15")
+	tun4 := netip.MustParsePrefix("172.19.0.0/30")
 	for _, ad := range addrs {
 		pn, ok := ad.(*net.IPNet)
 		if !ok {
 			continue
 		}
 		ip, ok := netip.AddrFromSlice(pn.IP)
-		if ip = ip.Unmap(); ok && ip.Is4() && ip.IsPrivate() && !fake.Contains(ip) {
+		if ip = ip.Unmap(); ok && ip.Is4() && ip.IsPrivate() && !fake.Contains(ip) && !tun4.Contains(ip) {
 			return ip.String()
 		}
 	}

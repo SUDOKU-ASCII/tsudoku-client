@@ -16,3 +16,5 @@ func HasIPv6() bool                   { return false }
 func LANIP() string                   { return "" }
 func OnNetworkChange(func()) func()   { return func() {} }
 func OnRevoke(func()) func()          { return func() {} }
+func SetTheme(string)                 {}
+func FrameShown()                     {}

@@ -9,12 +9,45 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sagernet/sing-tun"
 	"github.com/sagernet/sing/common/buf"
 	"github.com/sagernet/sing/common/bufio"
 	M "github.com/sagernet/sing/common/metadata"
 
 	"github.com/SUDOKU-ASCII/tsudoku/route"
 )
+
+func TestJudgeFlowAndGVisor(t *testing.T) {
+	if !tun.WithGVisor {
+		t.Fatal("core must be built with -tags=with_gvisor")
+	}
+	rt, err := route.New("pac", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := &engine{ctx: context.Background(), rt: rt, phys: &physical{}, fake: newFakeIPs(nil), flows: newFlows()}
+	src := netip.MustParseAddrPort("172.19.0.1:50000")
+
+	// UDP/53 hijacks DNS; TCP/53 accepts into serveTCP.
+	if got := e.JudgeFlow(17, src, netip.AddrPortFrom(tunDNS, 53), nil).Action; got != tun.ActionHijackDNS {
+		t.Fatalf("UDP 53 action = %v, want ActionHijackDNS", got)
+	}
+	if got := e.JudgeFlow(6, src, netip.AddrPortFrom(tunDNS, 53), nil).Action; got != tun.ActionAccept {
+		t.Fatalf("TCP 53 action = %v, want ActionAccept", got)
+	}
+
+	// Android Private DNS probes to 172.19.0.2:853 (or IPv6 TUN address) must
+	// reject immediately instead of timing out over the physical network.
+	for _, dst := range []string{"172.19.0.2:853", "172.19.0.1:80", "[fdfe:dcba:9876::2]:853"} {
+		ap := netip.MustParseAddrPort(dst)
+		if got := e.JudgeFlow(6, src, ap, nil).Action; got != tun.ActionReject {
+			t.Fatalf("JudgeFlow(%s) = %v, want ActionReject", dst, got)
+		}
+		if _, err := e.flowOf(e.ctx, "tcp", M.SocksaddrFromNetIP(src), M.SocksaddrFromNetIP(ap)); err != errReject {
+			t.Fatalf("flowOf(%s) err = %v, want errReject", dst, err)
+		}
+	}
+}
 
 // The stacks give no onClose for TCP, nor may they for UDP: a flow that
 // ends, or fails, must not take the core with it.

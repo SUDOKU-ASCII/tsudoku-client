@@ -68,7 +68,11 @@ func (e *engine) startTUN(server netip.Addr, lan []netip.Addr) error {
 	if e.tunIf, err = tun.New(opts); err != nil {
 		return err
 	}
-	e.stack, err = tun.NewStack(e.st.Stack, tun.StackOptions{
+	stack := e.st.Stack
+	if runtime.GOOS == "android" {
+		stack = "gvisor"
+	}
+	e.stack, err = tun.NewStack(stack, tun.StackOptions{
 		Context:                e.ctx,
 		Tun:                    e.tunIf,
 		TunOptions:             opts,
@@ -127,11 +131,23 @@ func (e *engine) stopTUN() {
 	}
 }
 
-// JudgeFlow sends DNS to us, refuses fake addresses that name nothing, as
-// after a restart, and takes the rest.
+func tunOwn(ip netip.Addr) bool {
+	ip = ip.Unmap()
+	return tunNet4.Contains(ip) || tunNet6.Contains(ip)
+}
+
+// JudgeFlow sends DNS to us, refuses non-DNS traffic to the TUN's own
+// addresses (such as Android's DoT probe to 172.19.0.2:853) and fake
+// addresses that name nothing, as after a restart, and takes the rest.
 func (e *engine) JudgeFlow(network uint8, _, dst netip.AddrPort, _ []byte) tun.FlowVerdict {
-	if network == 17 && dst.Port() == 53 {
-		return tun.FlowVerdict{Action: tun.ActionHijackDNS}
+	if dst.Port() == 53 {
+		if network == 17 {
+			return tun.FlowVerdict{Action: tun.ActionHijackDNS}
+		}
+		return tun.FlowVerdict{Action: tun.ActionAccept}
+	}
+	if tunOwn(dst.Addr()) {
+		return tun.FlowVerdict{Action: tun.ActionReject}
 	}
 	if name, fake := e.fake.name(dst.Addr()); fake && name == "" {
 		return tun.FlowVerdict{Action: tun.ActionReject}
@@ -177,6 +193,9 @@ func ended(onClose N.CloseHandlerFunc, err error) {
 func (e *engine) flowOf(ctx context.Context, network string, src, dst M.Socksaddr) (*flow, error) {
 	f := &flow{Network: network, Source: src.AddrPort(), Port: dst.Port}
 	ip := dst.Addr.Unmap()
+	if dst.Port != 53 && tunOwn(ip) {
+		return nil, errReject
+	}
 	if name, fake := e.fake.name(ip); fake {
 		if name == "" {
 			return nil, errStale

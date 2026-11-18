@@ -105,7 +105,13 @@ func (a *App) nodeRow(c *ui.Context, p *palette, i int) {
 		}
 		ui.Column(c).Grow(1).Shrink(1).Gap(4).Children(func() {
 			ui.Text(c, n.Name).FontSize(15).FontWeight(500).SingleLine()
-			ui.Text(c, n.Config.Server).Font(mono).FontSize(11).TextColor(p.muted).SingleLine()
+			sub := n.Config.Server
+			if narrow {
+				if trs := traits(&n.Config); len(trs) > 0 {
+					sub += " · " + strings.Join(trs, " · ")
+				}
+			}
+			ui.Text(c, sub).Font(mono).FontSize(11).TextColor(p.muted).SingleLine()
 		})
 		if !narrow {
 			for _, t := range traits(&n.Config) {
@@ -612,7 +618,7 @@ func qrCode(c *ui.Context, p *palette, s string) ui.Element {
 	code, err := qr.Encode(s, qr.M)
 	// Dark modules on light, whatever the theme: not every scanner reads
 	// a code inverted.
-	box := ui.Box(c).Size(side, side).Background(lightPalette.paper).Radius(6)
+	box := ui.Box(c).Size(side, side).Background(lightPalette.paper).Radius(6).Cache()
 	if err != nil {
 		return box
 	}
