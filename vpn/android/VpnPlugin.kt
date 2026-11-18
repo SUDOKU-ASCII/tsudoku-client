@@ -263,7 +263,6 @@ internal object NetworkMonitor {
 }
 
 class TsudokuVpnService : VpnService() {
-        private set
     private var currentTitle: String = "tsudoku"
     private var lastUnderlying: Network? = null
     private var underlyingSet: Boolean = false
@@ -416,7 +415,7 @@ class TsudokuVpnService : VpnService() {
     companion object {
         private const val CHANNEL_ID = "tsudoku.vpn"
         private const val NOTIFICATION_ID = 0x7531
-        private const val ACTION_DISCONNECT = "io.github.sudoku-ascii.tsudoku.DISCONNECT"
+        private const val ACTION_DISCONNECT = "io.github.sudokuascii.tsudoku.DISCONNECT"
         private const val EXTRA_TITLE = "title"
 
         @Volatile

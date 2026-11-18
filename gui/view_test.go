@@ -250,7 +250,7 @@ func TestPhone(t *testing.T) {
 	}
 	for _, pg := range []page{pageOverview, pageNodes, pageConns, pageRules, pageLogs, pageUsage, pageSettings} {
 		a := fakeApp(running)
-		a.path = "/data/user/0/io.github.sudoku-ascii.tsudoku/files/tsudoku/desktop.json"
+		a.path = "/data/user/0/io.github.sudokuascii.tsudoku/files/tsudoku/desktop.json"
 		a.v.page, a.v.lanIP = pg, "192.168.1.24"
 		a.st.Settings.LAN, a.st.Settings.TUN = true, true
 		a.st.Nodes[1].Config.HTTPHT.Enable = true
@@ -325,7 +325,7 @@ func TestTablet(t *testing.T) {
 	// Portrait tablet (768×1024).
 	for _, pg := range []page{pageOverview, pageNodes, pageConns, pageRules, pageLogs, pageUsage, pageSettings} {
 		a := fakeApp(running)
-		a.path = "/data/user/0/io.github.sudoku-ascii.tsudoku/files/tsudoku/desktop.json"
+		a.path = "/data/user/0/io.github.sudokuascii.tsudoku/files/tsudoku/desktop.json"
 		a.v.page, a.v.lanIP = pg, "192.168.1.24"
 		a.st.Settings.LAN, a.st.Settings.TUN = true, true
 		a.st.Nodes[1].Config.HTTPHT.Enable = true
@@ -343,7 +343,7 @@ func TestTablet(t *testing.T) {
 	// Landscape tablet (1180×820).
 	for _, pg := range []page{pageOverview, pageNodes, pageRules, pageSettings} {
 		al := fakeApp(running)
-		al.path = "/data/user/0/io.github.sudoku-ascii.tsudoku/files/tsudoku/desktop.json"
+		al.path = "/data/user/0/io.github.sudokuascii.tsudoku/files/tsudoku/desktop.json"
 		al.v.page, al.v.lanIP = pg, "192.168.1.24"
 		al.st.Settings.LAN, al.st.Settings.TUN = true, true
 		al.st.Nodes[1].Config.HTTPHT.Enable = true
