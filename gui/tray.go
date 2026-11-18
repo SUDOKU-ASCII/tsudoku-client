@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/SUDOKU-ASCII/tsudoku-client/vpn"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
@@ -62,8 +63,22 @@ func (a *App) togglePanel() {
 	a.syncQuiet()
 }
 
-// syncTray shows the session's state on the icon.
+// syncTray shows the session's state on the icon (and on Android's
+// notification and Quick Settings tile).
 func (a *App) syncTray() {
+	if runtime.GOOS == "android" && a.st != nil && a.ses != nil {
+		node := ""
+		if n := a.st.Node(a.st.Current); n != nil {
+			node = n.Name
+		}
+		ph := [...]string{idle: "idle", starting: "starting", running: "running"}[a.ses.phase]
+		vpn.SyncUIState(vpn.UIState{
+			Phase:   ph,
+			Node:    node,
+			HasNode: len(a.st.Nodes) > 0,
+			Zh:      zh,
+		})
+	}
 	if a.tray == nil {
 		return
 	}

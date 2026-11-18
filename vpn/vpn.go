@@ -18,4 +18,22 @@ type Options struct {
 	Addresses []netip.Prefix
 	DNS       []netip.Addr
 	Routes    []netip.Prefix
+	AppMode   string   // "" (all), "bypass" or "only"
+	Apps      []string // package names for AppMode
+}
+
+// AppInfo describes an installed Android application that uses the network.
+type AppInfo struct {
+	Package string `json:"pkg"`
+	Name    string `json:"name"`
+	System  bool   `json:"system"`
+}
+
+// UIState describes the client's live state for the Android notification
+// and Quick Settings tile.
+type UIState struct {
+	Phase   string // "idle", "starting" or "running"
+	Node    string // current node's display name, or ""
+	HasNode bool
+	Zh      bool
 }

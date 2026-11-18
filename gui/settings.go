@@ -5,8 +5,10 @@ import (
 	"encoding/base64"
 	"net"
 	"net/netip"
+	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -61,6 +63,7 @@ func (a *App) apply(d prefs) {
 	s.Port, s.DNS = port, lines(d.dns)
 	s.API = profile.API{Listen: listen, Secret: d.secret, UI: strings.TrimSpace(d.folder)}
 	a.v.prefs = nil
+	mygo.Haptics.Light()
 	a.save()
 	a.restart()
 	a.toast(tr("Applied."))
@@ -145,6 +148,9 @@ func (a *App) settingsPage(c *ui.Context, p *palette) {
 			}
 		}
 	})
+	if mobile {
+		a.appsSheet(c, p)
+	}
 }
 
 func (a *App) general(c *ui.Context, p *palette, s *profile.Settings) {
@@ -189,7 +195,8 @@ func (a *App) proxyPrefs(c *ui.Context, p *palette, s *profile.Settings, d *pref
 	part(c, p, "02", tr("Proxy"), func() {
 		row(c, p, tr("Port"), "", func() {
 			underline(c, p, &d.port).Font(mono).Width(96).TextAlign(ui.End).
-				Placeholder(strconv.Itoa(profile.DefaultPort)).Label(tr("Port"))
+				Placeholder(strconv.Itoa(profile.DefaultPort)).Label(tr("Port")).
+				Keyboard(ui.KeyboardNumber).Autocorrect(false).ReturnKey(ui.ReturnDone)
 		})
 		at := "" // where other devices reach the proxy
 		if s.LAN && a.v.lanIP != "" {
@@ -224,7 +231,13 @@ func (a *App) tunPrefs(c *ui.Context, p *palette, s *profile.Settings, d *prefs)
 				a.restart()
 			}
 		})
-		if !mobile {
+		if mobile {
+			row(c, p, tr("Per-app proxy"), appSummary(s), func() {
+				if ui.Button(c, tr("Choose…")).Clicked() {
+					a.openApps()
+				}
+			})
+		} else {
 			row(c, p, tr("Stack"), "", func() {
 				i := 0
 				if s.Stack == "system" {
@@ -242,7 +255,8 @@ func (a *App) tunPrefs(c *ui.Context, p *palette, s *profile.Settings, d *prefs)
 		ui.Column(c).Padding(16, 0).Gap(10).BorderWidth(0, 0, 1, 0).BorderColor(p.faint).Children(func() {
 			name(c, tr("DNS servers"), "")
 			ui.TextArea(c, &d.dns).Lines(2, 6).Font(mono).FontSize(12).
-				Placeholder("https://1.1.1.1/dns-query\nhttps://dns.google/dns-query").Label(tr("DNS servers"))
+				Placeholder("https://1.1.1.1/dns-query\nhttps://dns.google/dns-query").Label(tr("DNS servers")).
+				Capitalize(ui.CapitalizeNone).Autocorrect(false)
 		})
 	})
 }
@@ -253,12 +267,14 @@ func (a *App) apiPrefs(c *ui.Context, p *palette, s *profile.Settings, d *prefs)
 		if narrow {
 			ui.Column(c.Key("Listen")).Padding(14, 0).Gap(6).BorderWidth(0, 0, 1, 0).BorderColor(p.faint).Children(func() {
 				name(c, tr("Listen"), "")
-				underline(c, p, &d.listen).Font(mono).Placeholder("127.0.0.1:9090").Label(tr("Listen"))
+				underline(c, p, &d.listen).Font(mono).Placeholder("127.0.0.1:9090").Label(tr("Listen")).
+					Keyboard(ui.KeyboardURL).Capitalize(ui.CapitalizeNone).Autocorrect(false).ReturnKey(ui.ReturnDone)
 			})
 			ui.Column(c.Key("Secret")).Padding(14, 0).Gap(6).BorderWidth(0, 0, 1, 0).BorderColor(p.faint).Children(func() {
 				name(c, tr("Secret"), "")
 				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-					in := underline(c, p, &d.secret).Font(mono).Grow(1).Label(tr("Secret"))
+					in := underline(c, p, &d.secret).Font(mono).Grow(1).Label(tr("Secret")).
+						Capitalize(ui.CapitalizeNone).Autocorrect(false).ReturnKey(ui.ReturnDone)
 					if !a.v.showSecret {
 						in.Password()
 					}
@@ -278,13 +294,15 @@ func (a *App) apiPrefs(c *ui.Context, p *palette, s *profile.Settings, d *prefs)
 		} else {
 			row(c, p, tr("Listen"), "", func() {
 				slot(c, func() {
-					underline(c, p, &d.listen).Font(mono).Grow(1).Placeholder("127.0.0.1:9090").Label(tr("Listen"))
+					underline(c, p, &d.listen).Font(mono).Grow(1).Placeholder("127.0.0.1:9090").Label(tr("Listen")).
+						Keyboard(ui.KeyboardURL).Capitalize(ui.CapitalizeNone).Autocorrect(false)
 					ui.Box(c).Width(64)
 				})
 			})
 			row(c, p, tr("Secret"), "", func() {
 				slot(c, func() {
-					in := underline(c, p, &d.secret).Font(mono).Grow(1).Label(tr("Secret"))
+					in := underline(c, p, &d.secret).Font(mono).Grow(1).Label(tr("Secret")).
+						Capitalize(ui.CapitalizeNone).Autocorrect(false)
 					if !a.v.showSecret {
 						in.Password()
 					}
@@ -305,7 +323,8 @@ func (a *App) apiPrefs(c *ui.Context, p *palette, s *profile.Settings, d *prefs)
 		if !mobile {
 			row(c, p, tr("Dashboard"), "", func() {
 				slot(c, func() {
-					underline(c, p, &d.folder).Font(mono).Grow(1).Shrink(1).Placeholder(tr("None")).Label(tr("Dashboard")).SingleLine()
+					underline(c, p, &d.folder).Font(mono).Grow(1).Shrink(1).Placeholder(tr("None")).Label(tr("Dashboard")).SingleLine().
+						Capitalize(ui.CapitalizeNone).Autocorrect(false)
 					if iconButton(c, p, "folder-open", tr("Choose…")) {
 						a.chooseFolder(d)
 					}
@@ -344,9 +363,15 @@ func (a *App) about(c *ui.Context, p *palette) {
 		row(c, p, "tsudoku "+version, "", nil)
 		dir := filepath.Dir(a.path)
 		if mobile {
-			ui.Column(c.Key("Data")).Padding(16, 0).Gap(6).BorderWidth(0, 0, 1, 0).BorderColor(p.faint).Children(func() {
-				ui.Text(c, tr("Data")).FontSize(14).FontWeight(500)
-				ui.Text(c, dir).Font(mono).FontSize(11).LineHeight(1.4).TextColor(p.muted).Selectable()
+			row(c, p, tr("Data"), tr("Nodes, rules and settings"), func() {
+				ui.Row(c).Gap(8).Children(func() {
+					if ui.Button(c, tr("Import")).Clicked() {
+						a.importBackup()
+					}
+					if ui.Button(c, tr("Export")).Clicked() {
+						a.exportBackup()
+					}
+				})
 			})
 			return
 		}
@@ -356,6 +381,287 @@ func (a *App) about(c *ui.Context, p *palette) {
 			}
 		})
 	})
+}
+
+func (a *App) exportBackup() {
+	b, err := a.st.Marshal()
+	if err != nil {
+		a.toast(err.Error())
+		return
+	}
+	go func() {
+		f, err := os.CreateTemp("", "tsudoku-backup-*.json")
+		if err != nil {
+			a.post(func() { a.toast(err.Error()) })
+			return
+		}
+		tmp := f.Name()
+		defer os.Remove(tmp)
+		_, werr := f.Write(b)
+		cerr := f.Close()
+		if werr != nil || cerr != nil {
+			a.post(func() { a.toast("write failed") })
+			return
+		}
+		saved, err := mygo.Dialog.SaveCopy(tmp, "tsudoku-backup.json")
+		if err != nil {
+			a.post(func() { a.toast(err.Error()) })
+			return
+		}
+		if saved != "" {
+			a.post(func() {
+				mygo.Haptics.Light()
+				a.toast(tr("Exported."))
+			})
+		}
+	}()
+}
+
+func (a *App) importBackup() {
+	go func() {
+		files, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
+			Parent:  a.win,
+			Filters: []mygo.FileFilter{{Name: "JSON", Extensions: []string{"json"}}},
+		})
+		if err != nil || len(files) == 0 {
+			return
+		}
+		st, err := profile.Load(files[0])
+		if err != nil {
+			a.post(func() { a.toast(err.Error()) })
+			return
+		}
+		a.post(func() {
+			*a.st = *st
+			setLang(a.st.Settings.Lang)
+			setTheme(a.st.Settings.Theme)
+			a.v.prefs = nil
+			a.v.rulesDirty = false
+			mygo.Haptics.Light()
+			a.save()
+			a.syncTray()
+			a.restart()
+			a.toast(tr("Imported."))
+		})
+	}()
+}
+
+// Per-app proxy (Android).
+
+type appPicker struct {
+	mode    int // 0 all (""), 1 bypass ("bypass"), 2 only ("only")
+	picked  map[string]bool
+	pinned  map[string]bool // picked when opened or query cleared, kept steady while toggling
+	query   string
+	system  bool
+	loading bool
+	all     []vpn.AppInfo
+	shown   []int
+	list    ui.ListState
+}
+
+var appModes = [...]string{"", "bypass", "only"}
+
+func appSummary(s *profile.Settings) string {
+	n := len(s.Apps)
+	if n == 0 {
+		return tr("All apps")
+	}
+	switch s.AppMode {
+	case "bypass":
+		return strconv.Itoa(n) + tr(" apps bypassed")
+	case "only":
+		return strconv.Itoa(n) + tr(" apps proxied")
+	}
+	return tr("All apps")
+}
+
+func (a *App) openApps() {
+	s := &a.st.Settings
+	picked := make(map[string]bool, len(s.Apps))
+	pinned := make(map[string]bool, len(s.Apps))
+	for _, pkg := range s.Apps {
+		picked[pkg] = true
+		pinned[pkg] = true
+	}
+	pk := &appPicker{
+		mode:    index(appModes[:], s.AppMode),
+		picked:  picked,
+		pinned:  pinned,
+		loading: a.v.cachedApps == nil,
+		all:     a.v.cachedApps,
+	}
+	a.v.apps = pk
+	go func() {
+		apps, err := vpn.InstalledApps()
+		if err != nil {
+			a.post(func() {
+				if a.v.apps == pk {
+					pk.loading = false
+				}
+				a.toast(err.Error())
+			})
+			return
+		}
+		a.post(func() {
+			a.v.cachedApps = apps
+			if a.v.apps == pk {
+				pk.all = apps
+				pk.loading = false
+			}
+		})
+	}()
+}
+
+func (a *App) appsSheet(c *ui.Context, p *palette) {
+	pk := a.v.apps
+	open := pk != nil
+	narrow := compact(c)
+	ui.DialogBase(c, &open, func(backdrop, panel ui.Element) {
+		backdrop.Background(ui.RGBA(10, 10, 9, 0.24)).AlignItems(ui.End).Justify(ui.Start)
+		if narrow {
+			panel.FillWidth().FillHeight().Background(p.paper)
+		} else {
+			panel.Width(480).FillHeight().Background(p.paper).BorderWidth(0, 0, 0, 1).BorderColor(p.rule).
+				Shadow(-12, 0, 48, 0, ui.RGBA(0, 0, 0, 0.14))
+		}
+		panel.Transition(ui.ElementTransition{Animation: &ui.Smooth, Enter: &ui.Motion{X: 48, Opacity: 0}, Exit: &ui.Motion{X: 48, Opacity: 0}})
+		top, _, bot, _ := c.SafeArea()
+		px, topPad := float32(28), max(top+18, 24)
+		if narrow {
+			px, topPad = 20, top+16
+		}
+		ui.Row(c).Padding(topPad, px, 16).AlignItems(ui.End).Children(func() {
+			ui.Column(c).Grow(1).Shrink(1).Gap(8).Children(func() {
+				sub := tr("TUN & DNS")
+				if pk.mode != 0 {
+					sub += " · " + strconv.Itoa(len(pk.picked)) + tr(" selected")
+				}
+				label(c, sub).TextColor(p.muted)
+				display(c, tr("Per-app proxy"), 34).SingleLine()
+			})
+			if iconButton(c, p, "x", tr("Close")) {
+				a.v.apps = nil
+			}
+		})
+		hairline(c, p)
+
+		ui.Column(c).Padding(14, px).Gap(12).BorderWidth(0, 0, 1, 0).BorderColor(p.rule).Children(func() {
+			pk.mode, _ = choice(c, p, "appmode", pk.mode, tr("All apps"), tr("Bypass"), tr("Only proxy"))
+			if pk.mode != 0 {
+				ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
+					ui.SearchField(c, &pk.query).Placeholder(tr("App or package name")).
+						Capitalize(ui.CapitalizeNone).Autocorrect(false).Grow(1)
+					ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+						label(c, tr("System apps")).TextColor(p.muted)
+						ui.Switch(c, &pk.system).Label(tr("System apps"))
+					})
+				})
+			}
+		})
+
+		if pk.mode == 0 {
+			ui.Column(c).Grow(1).Center().Padding(32).Children(func() {
+				slant(ui.Text(c, tr("All apps go through the VPN (recommended).")).Font(serif)).
+					FontSize(22).TextColor(p.muted).TextAlign(ui.Center)
+			})
+		} else {
+			q := strings.ToLower(strings.TrimSpace(pk.query))
+			shown := pk.shown[:0]
+			for pass := range 2 {
+				for i := range pk.all {
+					ap := &pk.all[i]
+					isPinned := pk.pinned[ap.Package] || pk.picked[ap.Package]
+					if q == "" {
+						if (pass == 0) != isPinned {
+							continue
+						}
+					} else if pass == 1 {
+						continue
+					}
+					if ap.System && !pk.system && !pk.picked[ap.Package] {
+						continue
+					}
+					if q != "" && !strings.Contains(strings.ToLower(ap.Name), q) && !strings.Contains(strings.ToLower(ap.Package), q) {
+						continue
+					}
+					shown = append(shown, i)
+				}
+			}
+			pk.shown = shown
+			pk.list.KeepOffset = true
+			pk.list.Key = func(i int) any { return pk.all[shown[i]].Package }
+			ui.List(c, &pk.list, len(shown), func(i int) {
+				ap := &pk.all[shown[i]]
+				sel := pk.picked[ap.Package]
+				r := ui.Row(c).Height(58).Padding(0, px).Gap(12).AlignItems(ui.Center).
+					BorderWidth(0, 0, 1, 0).BorderColor(p.faint).Cursor(ui.CursorPointer)
+				swChanged := false
+				r.Children(func() {
+					ui.Box(c).Size(6, 6).Background(p.accent).Opacity(b2f(sel))
+					ui.Column(c).Grow(1).Shrink(1).Gap(3).Children(func() {
+						ui.Text(c, ap.Name).FontSize(14).FontWeight(500).SingleLine()
+						ui.Text(c, ap.Package).Font(mono).FontSize(10.5).TextColor(p.muted).SingleLine()
+					})
+					chk := sel
+					if ui.Switch(c, &chk).Label(ap.Name).Changed() {
+						swChanged = true
+						mygo.Haptics.Selection()
+						if chk {
+							pk.picked[ap.Package] = true
+						} else {
+							delete(pk.picked, ap.Package)
+						}
+					}
+				})
+				if r.Clicked() && !swChanged {
+					mygo.Haptics.Selection()
+					if sel {
+						delete(pk.picked, ap.Package)
+					} else {
+						pk.picked[ap.Package] = true
+					}
+				}
+			}).Grow(1).Children(func() {
+				if len(shown) == 0 {
+					msg := tr("No matching apps.")
+					if pk.loading {
+						msg = tr("Loading apps…")
+					}
+					empty(c, p, msg)
+				}
+			})
+		}
+
+		hairline(c, p)
+		ui.Row(c).Padding(16, px, max(20, bot+12)).Gap(8).Justify(ui.End).Children(func() {
+			if ui.Button(c, tr("Cancel")).Clicked() {
+				a.v.apps = nil
+			}
+			if ui.PrimaryButton(c, tr("Save")).Clicked() {
+				var list []string
+				for pkg := range pk.picked {
+					list = append(list, pkg)
+				}
+				slices.Sort(list)
+				s := &a.st.Settings
+				s.AppMode = appModes[pk.mode]
+				if pk.mode == 0 || len(list) == 0 {
+					s.AppMode = ""
+				}
+				s.Apps = list
+				a.v.apps = nil
+				mygo.Haptics.Light()
+				a.save()
+				if s.TUN {
+					a.restart()
+				}
+			}
+		})
+	})
+	if !open {
+		a.v.apps = nil
+	}
 }
 
 func (a *App) chooseFolder(d *prefs) {

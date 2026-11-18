@@ -14,8 +14,36 @@ import (
 	"github.com/sagernet/sing/common/bufio"
 	M "github.com/sagernet/sing/common/metadata"
 
+	"github.com/SUDOKU-ASCII/tsudoku/proxy"
 	"github.com/SUDOKU-ASCII/tsudoku/route"
 )
+
+func TestResetUpstreamOnNetworkSwitch(t *testing.T) {
+	e := &engine{}
+	e.sessions.conns = make(map[*trackedConn]struct{})
+	c1, c2 := net.Pipe()
+	defer c2.Close()
+	tc := &trackedConn{Conn: c1, e: e}
+	e.sessions.conns[tc] = struct{}{}
+
+	firstPool := &proxy.Client{}
+	e.quicPool.Store(firstPool)
+	e.newQUIC = func() *proxy.Client { return &proxy.Client{} }
+
+	e.resetUpstream()
+
+	// Existing session socket must close immediately so mux rotates without waiting on TCP timeout.
+	b := make([]byte, 1)
+	if _, err := c2.Read(b); err == nil {
+		t.Fatal("expected tracked connection to be closed on resetUpstream")
+	}
+	if e.quicPool.Load() == firstPool {
+		t.Fatal("expected quicPool to rotate on resetUpstream")
+	}
+	if e.sessions.done {
+		t.Fatal("resetUpstream must leave sessions open for new dials")
+	}
+}
 
 func TestJudgeFlowAndGVisor(t *testing.T) {
 	if !tun.WithGVisor {

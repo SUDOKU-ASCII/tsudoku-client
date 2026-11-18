@@ -104,7 +104,11 @@ func (a *App) nodeRow(c *ui.Context, p *palette, i int) {
 			ui.Text(c, strconv.Itoa(i+1)).Font(mono).FontSize(10).TextColor(p.muted).Width(18)
 		}
 		ui.Column(c).Grow(1).Shrink(1).Gap(4).Children(func() {
-			ui.Text(c, n.Name).FontSize(15).FontWeight(500).SingleLine()
+			w := 500
+			if on && narrow {
+				w = 600
+			}
+			ui.Text(c, n.Name).FontSize(15).FontWeight(w).SingleLine()
 			sub := n.Config.Server
 			if narrow {
 				if trs := traits(&n.Config); len(trs) > 0 {
@@ -267,6 +271,7 @@ func (a *App) use(id string) {
 	}
 	a.st.Current = id
 	a.save()
+	a.syncTray()
 	a.restart()
 }
 
@@ -281,6 +286,8 @@ func (a *App) paste(s string) {
 		}
 		a.st.Add("", cfg)
 		a.save()
+		a.syncTray()
+		mygo.Haptics.Light()
 		a.toast(tr("Added a node."))
 		return
 	}
@@ -302,7 +309,9 @@ func (a *App) paste(s string) {
 	default:
 		a.toast(strconv.Itoa(added) + tr(" nodes added."))
 	}
+	mygo.Haptics.Light()
 	a.save()
+	a.syncTray()
 }
 
 // editor is a node as its sheet edits it.
@@ -417,7 +426,9 @@ func (a *App) commit(e *editor) {
 	} else {
 		a.st.Add(name, cfg)
 	}
+	mygo.Haptics.Light()
 	a.save()
+	a.syncTray()
 	a.v.edit = nil
 }
 
@@ -433,7 +444,9 @@ func (a *App) remove(id string) {
 			a.ses.stop()
 		}
 	}
+	mygo.Haptics.Light()
 	a.save()
+	a.syncTray()
 	a.v.edit = nil
 }
 
@@ -480,13 +493,16 @@ func (a *App) sheet(c *ui.Context, p *palette) {
 		ui.Scroll(c).Grow(1).Children(func() {
 			ui.Column(c).Padding(24, px, 32).Gap(18).Children(func() {
 				section(c, p, "01", tr("Server"))
-				field(c, p, tr("Name"), &e.name).Placeholder(tr("Tokyo"))
-				field(c, p, tr("Server"), &e.server).Font(mono).Placeholder("example.com:443")
-				field(c, p, tr("Server key"), &e.key).Font(mono)
+				field(c, p, tr("Name"), &e.name).Placeholder(tr("Tokyo")).ReturnKey(ui.ReturnNext)
+				field(c, p, tr("Server"), &e.server).Font(mono).Placeholder("example.com:443").
+					Keyboard(ui.KeyboardURL).Capitalize(ui.CapitalizeNone).Autocorrect(false).ReturnKey(ui.ReturnNext)
+				field(c, p, tr("Server key"), &e.key).Font(mono).
+					Capitalize(ui.CapitalizeNone).Autocorrect(false).ReturnKey(ui.ReturnNext)
 				ui.Column(c).Gap(6).Children(func() {
 					label(c, tr("Private key")).TextColor(p.muted)
 					ui.Row(c).Gap(8).Children(func() {
-						in := underline(c, p, &e.priv).Font(mono).Grow(1)
+						in := underline(c, p, &e.priv).Font(mono).Grow(1).
+							Capitalize(ui.CapitalizeNone).Autocorrect(false).ReturnKey(ui.ReturnDone)
 						if !e.show {
 							in.Password()
 						}
@@ -523,7 +539,8 @@ func (a *App) sheet(c *ui.Context, p *palette) {
 					})
 				})
 				if e.httpht {
-					field(c, p, tr("Host"), &e.host).Font(mono).Placeholder("https://cdn.example.com/path")
+					field(c, p, tr("Host"), &e.host).Font(mono).Placeholder("https://cdn.example.com/path").
+						Keyboard(ui.KeyboardURL).Capitalize(ui.CapitalizeNone).Autocorrect(false).ReturnKey(ui.ReturnDone)
 				}
 
 				section(c, p, "03", tr("Routing"))
@@ -714,7 +731,8 @@ func underline(c *ui.Context, p *palette, v *string) ui.Element {
 func area(c *ui.Context, p *palette, name string, v *string, hint string) {
 	ui.Column(c.Key(name)).Gap(6).Children(func() {
 		label(c, name).TextColor(p.muted)
-		ui.TextArea(c, v).Lines(2, 8).Font(mono).FontSize(12).Placeholder(hint).Label(name)
+		ui.TextArea(c, v).Lines(2, 8).Font(mono).FontSize(12).Placeholder(hint).Label(name).
+			Capitalize(ui.CapitalizeNone).Autocorrect(false)
 	})
 }
 

@@ -38,13 +38,15 @@ type view struct {
 	sudo sudoState
 	pw   string // the password as typed; emptied as it is given
 
-	edit  *editor // the node being edited, or nil
-	qr    string  // the ID of the node shared, or ""
-	query string  // the connections'
-	conns ui.ListState
-	logs  ui.ListState
-	level int // the logs shown: all, info and up, warnings and up, errors
-	usage int // the usage page's span: 0 the last day, 1 the last month
+	edit       *editor       // the node being edited, or nil
+	qr         string        // the ID of the node shared, or ""
+	apps       *appPicker    // Android per-app proxy sheet, or nil
+	cachedApps []vpn.AppInfo // installed Android apps, cached across opens
+	query      string        // the connections'
+	conns      ui.ListState
+	logs       ui.ListState
+	level      int // the logs shown: all, info and up, warnings and up, errors
+	usage      int // the usage page's span: 0 the last day, 1 the last month
 
 	usagePinned bool // a bar of the usage chart held by tap
 	usageBar    int
@@ -109,6 +111,12 @@ func (a *App) view(c *ui.Context) {
 	if a.resuming {
 		a.resuming = false
 		mygo.RunOnMain(vpn.FrameShown)
+	}
+	if mobile && a.v.page != pageOverview && a.v.edit == nil && a.v.qr == "" && a.v.apps == nil && !a.v.sudo.open {
+		c.OnWindowShortcut(0, ui.KeyBack, func() {
+			mygo.Haptics.Selection()
+			a.goTo(pageOverview)
+		})
 	}
 
 	if compact(c) {

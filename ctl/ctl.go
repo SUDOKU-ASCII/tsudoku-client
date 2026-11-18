@@ -26,9 +26,12 @@ import (
 
 // Start is what to run.
 type Start struct {
-	Config   profile.Config `json:"config"` // the node, settings applied
+	Config   profile.Config `json:"config"`          // the node, settings applied
+	Title    string         `json:"title,omitempty"` // the node's display name
 	TUN      bool           `json:"tun"`
 	Stack    string         `json:"stack,omitempty"`    // the TUN's: go ("") or system
+	AppMode  string         `json:"appMode,omitempty"`  // Android TUN: "" (all), "bypass" or "only"
+	Apps     []string       `json:"apps,omitempty"`     // Android package names bypassed or proxied
 	Handover *Handover      `json:"handover,omitempty"` // a predecessor's
 	Tests    []Test         `json:"tests,omitempty"`    // only these to run, then end
 	// System is the file the client keeps what it changed of the system's
@@ -51,6 +54,7 @@ type Command struct {
 	Test    *Test  `json:"test,omitempty"`    // test another node, past the TUN
 	Lists   bool   `json:"lists,omitempty"`   // ask for the rule lists
 	Refresh string `json:"refresh,omitempty"` // download the list of that name again
+	Rebind  bool   `json:"rebind,omitempty"`  // drop stale upstream sessions after roam or Doze
 }
 
 // Event is what the core reports. Traffic comes every second while watched.

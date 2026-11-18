@@ -9,6 +9,7 @@ import (
 	"github.com/sagernet/sing-tun"
 	"github.com/sagernet/sing/common/control"
 
+	"github.com/SUDOKU-ASCII/tsudoku-client/ctl"
 	"github.com/SUDOKU-ASCII/tsudoku/doh"
 )
 
@@ -53,14 +54,14 @@ func newPhysical() (*physical, error) {
 }
 
 // prepareTUN configures opts to create and monitor the system's TUN.
-func (p *physical) prepareTUN(opts *tun.Options, _ string) error {
+func (p *physical) prepareTUN(opts *tun.Options, _ *ctl.Start) error {
 	opts.InterfaceFinder = p.finder
 	opts.InterfaceMonitor = p.ifMon
 	return nil
 }
 
-func (p *physical) onChange(fn func()) {
-	p.ifMon.RegisterCallback(func(*control.Interface, int) { fn() })
+func (p *physical) onChange(fn func(switched bool)) {
+	p.ifMon.RegisterCallback(func(*control.Interface, int) { fn(true) })
 }
 
 // ifName is the default interface's name, or "".

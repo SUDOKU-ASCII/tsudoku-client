@@ -27,26 +27,91 @@ var (
 	state    atomic.Pointer[netState]
 	wireOnce sync.Once
 
-	cbMu   sync.Mutex
-	netCBs []*func()
-	revCBs []*func()
+	cbMu           sync.Mutex
+	netCBs         []*func(bool)
+	revCBs         []*func()
+	tileCBs        []*func()
+	alwaysOnCBs    []*func()
+	pendingTile    bool
+	pendingConnect bool
+	drainOnce      sync.Once
 )
+
+func drainHostPending() {
+	drainOnce.Do(func() {
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			var res struct {
+				Tile    bool `json:"tile"`
+				Connect bool `json:"connect"`
+			}
+			if plugin.Call(ctx, "drainPending", nil, &res) != nil {
+				return
+			}
+			if res.Tile {
+				cbMu.Lock()
+				list := slices.Clone(tileCBs)
+				if len(list) == 0 {
+					pendingTile = true
+				}
+				cbMu.Unlock()
+				for _, fn := range list {
+					(*fn)()
+				}
+			}
+			if res.Connect {
+				cbMu.Lock()
+				list := slices.Clone(alwaysOnCBs)
+				if len(list) == 0 {
+					pendingConnect = true
+				}
+				cbMu.Unlock()
+				for _, fn := range list {
+					(*fn)()
+				}
+			}
+		}()
+	})
+}
 
 func initState() {
 	wireOnce.Do(func() {
 		state.Store(&netState{})
 		plugin.On("network", func(data []byte) {
-			applySnapshot(data)
+			switched := applySnapshot(data)
 			cbMu.Lock()
 			list := slices.Clone(netCBs)
 			cbMu.Unlock()
 			for _, fn := range list {
-				(*fn)()
+				(*fn)(switched)
 			}
 		})
 		plugin.On("revoked", func([]byte) {
 			cbMu.Lock()
 			list := slices.Clone(revCBs)
+			cbMu.Unlock()
+			for _, fn := range list {
+				(*fn)()
+			}
+		})
+		plugin.On("tileToggle", func([]byte) {
+			cbMu.Lock()
+			list := slices.Clone(tileCBs)
+			if len(list) == 0 {
+				pendingTile = true
+			}
+			cbMu.Unlock()
+			for _, fn := range list {
+				(*fn)()
+			}
+		})
+		plugin.On("alwaysOnConnect", func([]byte) {
+			cbMu.Lock()
+			list := slices.Clone(alwaysOnCBs)
+			if len(list) == 0 {
+				pendingConnect = true
+			}
 			cbMu.Unlock()
 			for _, fn := range list {
 				(*fn)()
@@ -63,17 +128,18 @@ func initState() {
 	})
 }
 
-func applySnapshot(data []byte) {
+func applySnapshot(data []byte) bool {
 	if len(data) == 0 {
-		return
+		return false
 	}
 	var snap struct {
-		DNS  []string `json:"dns"`
-		Has6 bool     `json:"has6"`
-		LAN  string   `json:"lan"`
+		DNS      []string `json:"dns"`
+		Has6     bool     `json:"has6"`
+		LAN      string   `json:"lan"`
+		Switched bool     `json:"switched"`
 	}
 	if json.Unmarshal(data, &snap) != nil {
-		return
+		return false
 	}
 	st := &netState{has6: snap.Has6, lan: snap.LAN}
 	for _, s := range snap.DNS {
@@ -82,6 +148,7 @@ func applySnapshot(data []byte) {
 		}
 	}
 	state.Store(st)
+	return snap.Switched
 }
 
 func current() *netState {
@@ -144,6 +211,10 @@ func Open(opts Options) (int, error) {
 	for i, p := range opts.Routes {
 		routes[i] = p.String()
 	}
+	apps := opts.Apps
+	if apps == nil {
+		apps = []string{}
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	var res struct {
@@ -156,6 +227,8 @@ func Open(opts Options) (int, error) {
 		"addresses": addrs,
 		"dns":       dns,
 		"routes":    routes,
+		"appMode":   opts.AppMode,
+		"apps":      apps,
 	}, &res)
 	if err != nil {
 		return 0, err
@@ -175,8 +248,9 @@ func HasIPv6() bool { return current().has6 }
 // LANIP returns the device's private IPv4 address on the physical network, or "".
 func LANIP() string { return current().lan }
 
-// OnNetworkChange calls fn when the underlying physical network changes.
-func OnNetworkChange(fn func()) func() {
+// OnNetworkChange calls fn when the underlying physical network changes;
+// switched reports whether the active network interface itself changed.
+func OnNetworkChange(fn func(switched bool)) func() {
 	initState()
 	p := &fn
 	cbMu.Lock()
@@ -211,6 +285,85 @@ func OnRevoke(fn func()) func() {
 		}
 		cbMu.Unlock()
 	}
+}
+
+// OnTileToggle calls fn when the user taps the Android Quick Settings tile.
+func OnTileToggle(fn func()) func() {
+	initState()
+	p := &fn
+	cbMu.Lock()
+	tileCBs = append(tileCBs, p)
+	fire := pendingTile
+	pendingTile = false
+	cbMu.Unlock()
+	drainHostPending()
+	if fire {
+		go fn()
+	}
+	return func() {
+		cbMu.Lock()
+		for i, x := range tileCBs {
+			if x == p {
+				tileCBs = append(tileCBs[:i], tileCBs[i+1:]...)
+				break
+			}
+		}
+		cbMu.Unlock()
+	}
+}
+
+// OnAlwaysOnConnect calls fn when Android's Always-on VPN starts the service.
+func OnAlwaysOnConnect(fn func()) func() {
+	initState()
+	p := &fn
+	cbMu.Lock()
+	alwaysOnCBs = append(alwaysOnCBs, p)
+	fire := pendingConnect
+	pendingConnect = false
+	cbMu.Unlock()
+	drainHostPending()
+	if fire {
+		go fn()
+	}
+	return func() {
+		cbMu.Lock()
+		for i, x := range alwaysOnCBs {
+			if x == p {
+				alwaysOnCBs = append(alwaysOnCBs[:i], alwaysOnCBs[i+1:]...)
+				break
+			}
+		}
+		cbMu.Unlock()
+	}
+}
+
+// InstalledApps lists installed Android applications that declare INTERNET permission.
+func InstalledApps() ([]AppInfo, error) {
+	initState()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	var res struct {
+		Apps []AppInfo `json:"apps"`
+	}
+	if err := plugin.Call(ctx, "apps", nil, &res); err != nil {
+		return nil, err
+	}
+	return res.Apps, nil
+}
+
+// SyncUIState updates the Android foreground notification and Quick Settings tile.
+func SyncUIState(st UIState) {
+	initState()
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_ = plugin.Call(ctx, "syncState", map[string]any{
+			"phase":   st.Phase,
+			"node":    st.Node,
+			"hasNode": st.HasNode,
+			"zh":      st.Zh,
+		}, nil)
+	}()
 }
 
 // SetTheme informs the host's resume cover whether the app uses "light",

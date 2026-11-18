@@ -29,20 +29,22 @@ type Node struct {
 
 // Settings apply whichever node is in use.
 type Settings struct {
-	Mode  string   `json:"mode,omitempty"`  // pac (""), global or direct
-	TUN   bool     `json:"tun,omitempty"`   // capture all traffic
-	Proxy bool     `json:"proxy,omitempty"` // set the system proxy
-	Port  int      `json:"port,omitempty"`  // the SOCKS5 and HTTP proxy's; 0: 1080
-	LAN   bool     `json:"lan,omitempty"`   // serve the proxy to the local network
-	API   API      `json:"api,omitzero"`    // mihomo's API, for dashboards
-	Log   string   `json:"log,omitempty"`   // error, warn, info ("") or debug
-	Rules []string `json:"rules,omitempty"` // for nodes with none; absent: route.Default
-	DNS   []string `json:"dns,omitempty"`   // for nodes with none; absent: doh.Servers
-	Stack string   `json:"stack,omitempty"` // the TUN stack: go ("") or system
-	Login bool     `json:"login,omitempty"` // open at login
-	Lang  string   `json:"lang,omitempty"`  // en or zh; "": the system's
-	Theme string   `json:"theme,omitempty"` // light or dark; "": the system's
-	Speed bool     `json:"speed,omitempty"` // show the speed in the menu bar
+	Mode    string   `json:"mode,omitempty"`     // pac (""), global or direct
+	TUN     bool     `json:"tun,omitempty"`      // capture all traffic
+	Proxy   bool     `json:"proxy,omitempty"`    // set the system proxy
+	Port    int      `json:"port,omitempty"`     // the SOCKS5 and HTTP proxy's; 0: 1080
+	LAN     bool     `json:"lan,omitempty"`      // serve the proxy to the local network
+	API     API      `json:"api,omitzero"`       // mihomo's API, for dashboards
+	Log     string   `json:"log,omitempty"`      // error, warn, info ("") or debug
+	Rules   []string `json:"rules,omitempty"`    // for nodes with none; absent: route.Default
+	DNS     []string `json:"dns,omitempty"`      // for nodes with none; absent: doh.Servers
+	Stack   string   `json:"stack,omitempty"`    // the TUN stack: go ("") or system
+	Login   bool     `json:"login,omitempty"`    // open at login
+	Lang    string   `json:"lang,omitempty"`     // en or zh; "": the system's
+	Theme   string   `json:"theme,omitempty"`    // light or dark; "": the system's
+	Speed   bool     `json:"speed,omitempty"`    // show the speed in the menu bar
+	AppMode string   `json:"app-mode,omitempty"` // Android TUN: "" (all), "bypass" or "only"
+	Apps    []string `json:"apps,omitempty"`     // Android package names bypassed or proxied
 }
 
 const DefaultPort = 1080

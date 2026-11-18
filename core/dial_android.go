@@ -9,6 +9,7 @@ import (
 	"github.com/sagernet/sing-tun"
 	"github.com/sagernet/sing/common/control"
 
+	"github.com/SUDOKU-ASCII/tsudoku-client/ctl"
 	"github.com/SUDOKU-ASCII/tsudoku-client/vpn"
 	"github.com/SUDOKU-ASCII/tsudoku/doh"
 )
@@ -27,7 +28,7 @@ func newPhysical() (*physical, error) {
 
 // prepareTUN establishes the TUN through Android's VpnService and gives its
 // file descriptor to sing-tun.
-func (p *physical) prepareTUN(opts *tun.Options, title string) error {
+func (p *physical) prepareTUN(opts *tun.Options, st *ctl.Start) error {
 	opts.MTU = 1500
 	opts.InterfaceFinder = p.finder
 	opts.EXP_ExternalConfiguration = true
@@ -35,12 +36,18 @@ func (p *physical) prepareTUN(opts *tun.Options, title string) error {
 	if err != nil {
 		return err
 	}
+	title := st.Title
+	if title == "" {
+		title = st.Config.Server
+	}
 	fd, err := vpn.Open(vpn.Options{
 		Title:     title,
 		MTU:       opts.MTU,
 		Addresses: append(append([]netip.Prefix(nil), opts.Inet4Address...), opts.Inet6Address...),
 		DNS:       []netip.Addr{tunDNS},
 		Routes:    routes,
+		AppMode:   st.AppMode,
+		Apps:      st.Apps,
 	})
 	if err != nil {
 		return err
@@ -49,7 +56,7 @@ func (p *physical) prepareTUN(opts *tun.Options, title string) error {
 	return nil
 }
 
-func (p *physical) onChange(fn func()) {
+func (p *physical) onChange(fn func(switched bool)) {
 	p.off = vpn.OnNetworkChange(fn)
 }
 

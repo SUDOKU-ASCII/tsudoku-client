@@ -71,6 +71,8 @@ type engine struct {
 		done  bool
 		conns map[*trackedConn]struct{}
 	}
+	quicPool atomic.Pointer[proxy.Client]
+	newQUIC  func() *proxy.Client
 
 	quietCh chan bool // latest quiet state for report
 
@@ -278,9 +280,22 @@ func start(st *ctl.Start) (e *engine, err error) {
 		})
 		cl.Dial = func() (net.Conn, error) { return keep(hd()) }
 	case cfg.UDP == "on":
-		cl.OpenUDP = cl.DialUDP
+		e.newQUIC = func() *proxy.Client {
+			q := proxy.NewClient(server, hc, cfg.Conns)
+			q.Router, q.DNS, q.Track = e.rt, e.dns, cl.Track
+			return q
+		}
+		e.quicPool.Store(cl)
+		cl.OpenUDP = func() (proxy.Datagrams, error) { return e.quicPool.Load().DialUDP() }
 	case cfg.UDP == "force":
-		cl.OpenTCP, cl.OpenUDP = cl.DialTCP, cl.DialUDP
+		e.newQUIC = func() *proxy.Client {
+			q := proxy.NewClient(server, hc, cfg.Conns)
+			q.Router, q.DNS, q.Track = e.rt, e.dns, cl.Track
+			return q
+		}
+		e.quicPool.Store(cl)
+		cl.OpenTCP = func(address string) (net.Conn, error) { return e.quicPool.Load().DialTCP(address) }
+		cl.OpenUDP = func() (proxy.Datagrams, error) { return e.quicPool.Load().DialUDP() }
 	}
 	// tsudoku routes a name by the rules of names alone; what they miss
 	// is routed by its address here, as the TUN's flows are.
@@ -460,6 +475,34 @@ func httphtDial(cfg *profile.Config, h3 bool, dial func(context.Context, string,
 	return httpht.NewDialer(cfg.HTTPHT.Host, cfg.ServerKey, dial).Dial
 }
 
+// resetUpstream drops cached DNS answers, idle DoH sockets, and upstream
+// TCP/QUIC sessions bound to a stale source address so the next flow
+// reconnects immediately over the active physical network.
+func (e *engine) resetUpstream() {
+	if e.dns != nil {
+		e.dns.Flush()
+	}
+	e.sessions.mu.Lock()
+	var conns []*trackedConn
+	if !e.sessions.done {
+		conns = make([]*trackedConn, 0, len(e.sessions.conns))
+		for tc := range e.sessions.conns {
+			conns = append(conns, tc)
+			delete(e.sessions.conns, tc)
+		}
+	}
+	e.sessions.mu.Unlock()
+	for _, tc := range conns {
+		tc.Conn.Close()
+	}
+	if e.newQUIC != nil {
+		e.quicPool.Store(e.newQUIC())
+	}
+	if e.ds != nil && e.ds.hc != nil {
+		e.ds.hc.CloseIdleConnections()
+	}
+}
+
 // stop undoes what the system sees: the TUN and its routes, and the
 // listeners, so that a successor may take them. The rest ends with the
 // process.
@@ -536,6 +579,8 @@ func (e *engine) serve(c *ctl.Conn) string {
 				}
 				c.Send(ctl.Event{Lists: e.lists()})
 			}(cmd.Refresh)
+		case cmd.Rebind:
+			e.resetUpstream()
 		}
 	}
 }

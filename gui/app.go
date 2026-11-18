@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"time"
 
 	"github.com/SUDOKU-ASCII/tsudoku-client/ctl"
@@ -26,15 +27,16 @@ type App struct {
 	usage *usage
 	la    *launch.Launcher
 
-	win        *mygo.Window
-	panel      *mygo.Window // the tray's, while it shows
-	tray       *mygo.Tray   // nil where the system has none
-	awake      func()       // ends the activity that keeps App Nap off, while the window is hidden
-	usageTimer *time.Timer  // coalesces writes of usage.json while traffic flows
-	suspended  bool         // the screen is off or the app is in the background
-	resuming   bool         // waiting to swap the first frame after resume on Android
-	quitting   bool
-	again      bool // the settings changed while a core started: restart it once ready
+	win         *mygo.Window
+	panel       *mygo.Window // the tray's, while it shows
+	tray        *mygo.Tray   // nil where the system has none
+	awake       func()       // ends the activity that keeps App Nap off, while the window is hidden
+	usageTimer  *time.Timer  // coalesces writes of usage.json while traffic flows
+	suspended   bool         // the screen is off or the app is in the background
+	suspendedAt time.Time    // when suspended became true
+	resuming    bool         // waiting to swap the first frame after resume on Android
+	quitting    bool
+	again       bool // the settings changed while a core started: restart it once ready
 
 	io     chan func() // file writes, in order, off the main thread
 	ioDone chan struct{}
@@ -93,6 +95,7 @@ func (a *App) ready() error {
 	}()
 	setLang(st.Settings.Lang)
 	setTheme(st.Settings.Theme)
+	a.syncTray()
 
 	login := mygo.App.WasOpenedAtLogin()
 	a.win = mygo.NewWindow(mygo.WindowOptions{
@@ -134,20 +137,45 @@ func (a *App) ready() error {
 		a.show()
 	})
 	mygo.Power.OnSuspend(func() {
-		a.suspended = true
+		a.suspended, a.suspendedAt = true, time.Now()
 		a.syncQuiet()
 		a.saveUsage()
+		if runtime.GOOS == "android" {
+			time.AfterFunc(5*time.Second, func() {
+				a.post(func() {
+					if a.suspended {
+						go debug.FreeOSMemory()
+					}
+				})
+			})
+		}
 	})
 	mygo.Power.OnResume(func() {
+		slept := time.Duration(0)
+		if !a.suspendedAt.IsZero() {
+			slept = time.Since(a.suspendedAt)
+		}
 		a.suspended = false
 		if runtime.GOOS == "android" {
 			a.resuming = true
 		}
 		a.syncQuiet()
+		if a.ses.phase == running && slept >= 20*time.Second {
+			a.ses.send(ctl.Command{Rebind: true})
+			a.probe()
+		}
 		a.poll()
 		a.win.Invalidate()
 	})
 	vpn.OnRevoke(func() { a.post(func() { a.ses.stop() }) })
+	vpn.OnTileToggle(func() { a.post(func() { a.toggle() }) })
+	vpn.OnAlwaysOnConnect(func() {
+		a.post(func() {
+			if a.ses.phase == idle {
+				a.connect()
+			}
+		})
+	})
 
 	if sysErr != nil {
 		a.toast(tr("Could not restore the system's network settings: ") + sysErr.Error())
@@ -280,7 +308,15 @@ func (a *App) starter() *ctl.Start {
 		return nil
 	}
 	s := &a.st.Settings
-	return &ctl.Start{Config: s.Effective(n), TUN: s.TUN, Stack: s.Stack, System: a.ses.sys.Path()}
+	return &ctl.Start{
+		Config:  s.Effective(n),
+		Title:   n.Name,
+		TUN:     s.TUN,
+		Stack:   s.Stack,
+		AppMode: s.AppMode,
+		Apps:    s.Apps,
+		System:  a.ses.sys.Path(),
+	}
 }
 
 // connect starts a core, asking for the password first if it needs root.
@@ -303,6 +339,7 @@ func (a *App) connect() {
 		return
 	}
 	a.ses.start(st, nil, nil)
+	a.syncTray()
 }
 
 func (a *App) toggle() {

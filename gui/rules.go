@@ -39,7 +39,7 @@ func (a *App) rulesPage(c *ui.Context, p *palette) {
 		ui.Text(c, tr("For nodes without rules of their own. One a line, a list's URL or a rule; none, the lists of mainland China.")).
 			FontSize(12).LineHeight(1.45).TextColor(p.muted)
 		ta := ui.TextArea(c, &v.rules).Font(mono).FontSize(11.5).Placeholder("+.example.com\n_DOMAIN-SUFFIX,github.com\n!DOMAIN-KEYWORD,telemetry").
-			Label(tr("Your rules"))
+			Label(tr("Your rules")).Capitalize(ui.CapitalizeNone).Autocorrect(false)
 		if stacked {
 			ta.Lines(6, 12)
 		} else {

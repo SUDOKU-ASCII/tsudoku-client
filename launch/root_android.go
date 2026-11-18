@@ -23,7 +23,11 @@ func (la *Launcher) Start(st *ctl.Start) (*ctl.Conn, error) {
 		}
 	}
 	if st.Tests == nil {
-		if err := vpn.StartService(st.Config.Server); err != nil {
+		title := st.Title
+		if title == "" {
+			title = st.Config.Server
+		}
+		if err := vpn.StartService(title); err != nil {
 			return nil, err
 		}
 	}

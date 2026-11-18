@@ -31,7 +31,8 @@ func (a *App) connsPage(c *ui.Context, p *palette) {
 	}
 	ui.Column(c).Fill().Padding(pt, px, pb).Children(func() {
 		pageHead(c, p, pageConns, func() {
-			sf := ui.SearchField(c, &a.v.query).Placeholder(tr("Host, IP or rule"))
+			sf := ui.SearchField(c, &a.v.query).Placeholder(tr("Host, IP or rule")).
+				Capitalize(ui.CapitalizeNone).Autocorrect(false)
 			if compact(c) {
 				sf.Grow(1).MinWidth(150)
 			} else {

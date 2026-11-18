@@ -59,7 +59,7 @@ func (e *engine) startTUN(server netip.Addr, lan []netip.Addr) error {
 			opts.Inet6RouteExcludeAddress = append(opts.Inet6RouteExcludeAddress, netip.PrefixFrom(ip, 128))
 		}
 	}
-	if err := e.phys.prepareTUN(&opts, e.cfg.Server); err != nil {
+	if err := e.phys.prepareTUN(&opts, e.st); err != nil {
 		return err
 	}
 	e.ds = newDNSServer(e.fake, e.phys, e.cfg.DNS, lan)
@@ -95,11 +95,16 @@ func (e *engine) startTUN(server netip.Addr, lan []netip.Addr) error {
 		return err
 	}
 	e.tunName = opts.Name
-	// A new network has new local servers, and maybe other answers.
-	e.phys.onChange(func() {
+	// A new network has new local servers, and maybe other answers; when the
+	// physical interface itself changes, drop stale upstream sessions too.
+	e.phys.onChange(func(switched bool) {
 		e.dns.Flush()
 		if l := localServers(e.phys.ifName()); len(l) > 0 {
 			e.ds.lan.Store(&l)
+		}
+		if switched {
+			logf(lInfo, "tun › network changed, resetting upstream sessions")
+			e.resetUpstream()
 		}
 	})
 	return nil

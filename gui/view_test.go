@@ -11,6 +11,7 @@ import (
 
 	"github.com/SUDOKU-ASCII/tsudoku-client/ctl"
 	"github.com/SUDOKU-ASCII/tsudoku-client/profile"
+	"github.com/SUDOKU-ASCII/tsudoku-client/vpn"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -298,6 +299,33 @@ func TestPhone(t *testing.T) {
 	render("", azhDirty.view, 390, 844, false, 44, 0, 24, 0)
 	azhDirty.v.prefs.port = "7890"
 	render("phone-zh-Settings-dirty", azhDirty.view, 390, 844, false, 44, 0, 24, 0)
+
+	// Per-app proxy sheet and Android Back gesture navigation.
+	aApps := fakeApp(running)
+	aApps.v.page = pageSettings
+	aApps.st.Settings.AppMode = "bypass"
+	aApps.st.Settings.Apps = []string{"com.tencent.mm", "com.eg.android.AlipayGphone"}
+	aApps.v.cachedApps = []vpn.AppInfo{
+		{Package: "com.eg.android.AlipayGphone", Name: "支付宝"},
+		{Package: "com.android.chrome", Name: "Chrome"},
+		{Package: "org.telegram.messenger", Name: "Telegram"},
+		{Package: "com.tencent.mm", Name: "微信"},
+		{Package: "com.android.providers.downloads", Name: "下载管理", System: true},
+	}
+	aApps.v.apps = &appPicker{
+		mode:   1,
+		picked: map[string]bool{"com.tencent.mm": true, "com.eg.android.AlipayGphone": true},
+		pinned: map[string]bool{"com.tencent.mm": true, "com.eg.android.AlipayGphone": true},
+		all:    aApps.v.cachedApps,
+	}
+	ttApps := render("phone-zh-Apps", aApps.view, 390, 844, false, 44, 0, 24, 0)
+	aApps.v.apps = nil
+	ttApps.Frame()
+	ttApps.Key(0, ui.KeyBack)
+	ttApps.Frame()
+	if aApps.v.page != pageOverview {
+		t.Fatalf("Android Back on Settings landed on page %v, want pageOverview", aApps.v.page)
+	}
 	zh = false
 
 	// Landscape phone.

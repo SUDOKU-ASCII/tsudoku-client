@@ -1,16 +1,24 @@
 package dev.mygo
 
+import android.Manifest
 import android.app.Activity
 import android.app.Application
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.drawable.Icon
 import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
@@ -21,16 +29,20 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.service.quicksettings.Tile
+import android.service.quicksettings.TileService
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.drawable.IconCompat
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
+import java.util.Locale
 
 class VpnPlugin : MyGoPlugin {
     init {
@@ -73,13 +85,15 @@ class VpnPlugin : MyGoPlugin {
                 val addresses = args.optJSONArray("addresses").toStrings()
                 val dns = args.optJSONArray("dns").toStrings()
                 val routes = args.optJSONArray("routes").toStrings()
+                val appMode = args.optString("appMode", "")
+                val apps = args.optJSONArray("apps").toStrings()
                 val establish = {
                     TsudokuVpnService.ensureStarted(
                         PluginHost.context,
                         title,
                         onReady = { svc ->
                             try {
-                                val fd = svc.openTun(mtu, addresses, dns, routes)
+                                val fd = svc.openTun(mtu, addresses, dns, routes, appMode, apps)
                                 reply.success(JSONObject().put("fd", fd).put("network", NetworkMonitor.snapshot()))
                             } catch (e: PluginFailure) {
                                 reply.failure(e)
@@ -110,6 +124,30 @@ class VpnPlugin : MyGoPlugin {
             "network" -> {
                 reply.success(NetworkMonitor.snapshot())
             }
+            "apps" -> {
+                val ctx = PluginHost.context
+                Thread {
+                    try {
+                        reply.success(JSONObject().put("apps", AppCatalog.list(ctx)))
+                    } catch (e: Exception) {
+                        reply.failure(PluginFailure("Apps", e.message ?: e.toString()))
+                    }
+                }.start()
+            }
+            "syncState" -> {
+                VpnUiState.update(
+                    PluginHost.context,
+                    phase = args.optString("phase", "idle"),
+                    node = args.optString("node", ""),
+                    hasNode = args.optBoolean("hasNode", false),
+                    zh = args.optBoolean("zh", VpnUiState.zh),
+                )
+                reply.success(null)
+            }
+            "drainPending" -> {
+                val out = VpnBridge.drain()
+                reply.success(out)
+            }
             "setTheme" -> {
                 ResumeCover.setTheme(args.optString("theme", ""))
                 reply.success(null)
@@ -131,6 +169,167 @@ private fun JSONArray?.toStrings(): List<String> {
         if (s.isNotEmpty()) out.add(s)
     }
     return out
+}
+
+/** Coordinates Quick Settings tile and Always-on VPN events across cold headless starts. */
+internal object VpnBridge {
+    @Volatile private var ready = false
+    @Volatile private var pendingTile = false
+    @Volatile private var pendingConnect = false
+
+    fun requestTileToggle() {
+        if (ready) {
+            PluginHost.emit("vpn", "tileToggle", null)
+        } else {
+            pendingTile = true
+            PluginHost.emit("vpn", "tileToggle", null)
+        }
+    }
+
+    fun requestAlwaysOnConnect() {
+        if (ready) {
+            PluginHost.emit("vpn", "alwaysOnConnect", null)
+        } else {
+            pendingConnect = true
+            PluginHost.emit("vpn", "alwaysOnConnect", null)
+        }
+    }
+
+    @Synchronized
+    fun drain(): JSONObject {
+        ready = true
+        val t = pendingTile
+        val c = pendingConnect
+        pendingTile = false
+        pendingConnect = false
+        return JSONObject().put("tile", t).put("connect", c)
+    }
+}
+
+/** Shared localized state for the foreground VPN notification and Quick Settings tile. */
+internal object VpnUiState {
+    @Volatile var phase: String = "idle"
+        private set
+    @Volatile var node: String = ""
+        private set
+    @Volatile var hasNode: Boolean = false
+        private set
+    @Volatile var zh: Boolean = Locale.getDefault().language.startsWith("zh")
+        private set
+    @Volatile var synced: Boolean = false
+        private set
+
+    fun update(ctx: Context, phase: String, node: String, hasNode: Boolean, zh: Boolean) {
+        this.phase = phase
+        this.node = node
+        this.hasNode = hasNode
+        this.zh = zh
+        this.synced = true
+        TsudokuVpnService.instance?.refreshNotification()
+        TsudokuTileService.requestSync(ctx)
+    }
+}
+
+/**
+ * Draws a crisp, true alpha-masked 3×3 Sudoku monochrome mark for Android's
+ * status bar notification and Quick Settings tile (avoiding solid-masked launcher blobs).
+ */
+internal object StatusGlyph {
+    @Volatile private var cachedPx = 0
+    @Volatile private var cachedBmp: Bitmap? = null
+
+    private fun bitmap(ctx: Context): Bitmap {
+        val d = ctx.resources.displayMetrics.density.coerceAtLeast(1f)
+        val sz = (24f * d).toInt().coerceAtLeast(24)
+        cachedBmp?.let { if (cachedPx == sz) return it }
+
+        val bmp = Bitmap.createBitmap(sz, sz, Bitmap.Config.ARGB_8888)
+        val cv = Canvas(bmp)
+        val pad = 2.5f * d
+        val stroke = (1.7f * d).coerceAtLeast(1.5f)
+        val thin = (1.1f * d).coerceAtLeast(1f)
+        val left = pad
+        val top = pad
+        val right = sz - pad
+        val bottom = sz - pad
+        val span = right - left
+
+        val outer = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            style = Paint.Style.STROKE
+            strokeWidth = stroke
+        }
+        val inner = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(220, 255, 255, 255)
+            style = Paint.Style.STROKE
+            strokeWidth = thin
+        }
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            style = Paint.Style.FILL
+        }
+
+        val r = 2f * d
+        cv.drawRoundRect(left, top, right, bottom, r, r, outer)
+        val c1 = left + span / 3f
+        val c2 = left + span * 2f / 3f
+        cv.drawLine(c1, top, c1, bottom, inner)
+        cv.drawLine(c2, top, c2, bottom, inner)
+        cv.drawLine(left, c1, right, c1, inner)
+        cv.drawLine(left, c2, right, c2, inner)
+        // Signature filled cell in the bottom-right corner (tsudoku's accent square).
+        val cellInset = 1.2f * d
+        cv.drawRect(c2 + cellInset, c2 + cellInset, right - cellInset, bottom - cellInset, fill)
+
+        cachedPx = sz
+        cachedBmp = bmp
+        return bmp
+    }
+
+    fun compat(ctx: Context): IconCompat = IconCompat.createWithBitmap(bitmap(ctx))
+    fun platform(ctx: Context): Icon = Icon.createWithBitmap(bitmap(ctx))
+}
+
+/** Lists installed network-capable Android apps off the UI thread, cached by package count & locale. */
+internal object AppCatalog {
+    @Volatile private var cacheKey = ""
+    @Volatile private var cached: JSONArray? = null
+
+    fun list(ctx: Context): JSONArray {
+        val pm = ctx.packageManager
+        @Suppress("DEPRECATION")
+        val pkgs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.getInstalledPackages(PackageManager.PackageInfoFlags.of(PackageManager.GET_PERMISSIONS.toLong()))
+        } else {
+            pm.getInstalledPackages(PackageManager.GET_PERMISSIONS)
+        }
+        val key = "${pkgs.size}:${Locale.getDefault().toLanguageTag()}"
+        cached?.let { if (cacheKey == key) return it }
+
+        data class Entry(val pkg: String, val name: String, val system: Boolean)
+        val self = ctx.packageName
+        val entries = ArrayList<Entry>(pkgs.size)
+        for (pi in pkgs) {
+            val pkg = pi.packageName ?: continue
+            if (pkg == self) continue
+            val ai = pi.applicationInfo ?: continue
+            val perms = pi.requestedPermissions
+            if (perms == null || !perms.contains(Manifest.permission.INTERNET)) continue
+            val label = runCatching { ai.loadLabel(pm).toString().trim() }.getOrDefault("").ifEmpty { pkg }
+            val isSys = (ai.flags and ApplicationInfo.FLAG_SYSTEM) != 0 &&
+                (ai.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0
+            entries.add(Entry(pkg, label, isSys))
+        }
+        entries.sortWith(compareBy<Entry> { it.system }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }.thenBy { it.pkg })
+
+        val arr = JSONArray()
+        for (e in entries) {
+            arr.put(JSONObject().put("pkg", e.pkg).put("name", e.name).put("system", e.system))
+        }
+        cacheKey = key
+        cached = arr
+        return arr
+    }
 }
 
 /**
@@ -245,11 +444,13 @@ internal object ResumeCover : Application.ActivityLifecycleCallbacks {
     }
 }
 
-/** Tracks the active non-VPN underlying network for DNS, IPv6 and LAN reachability. */
+/** Tracks the active non-VPN underlying network for DNS, IPv6, LAN and seamless Wi-Fi ↔ 5G roaming. */
 internal object NetworkMonitor {
     private var started = false
     private lateinit var cm: ConnectivityManager
     private val networks = LinkedHashSet<Network>()
+    private var lastPublishedNet: Network? = null
+
     @Volatile
     var current: Network? = null
         private set
@@ -279,10 +480,11 @@ internal object NetworkMonitor {
             val caps = active?.let { cm.getNetworkCapabilities(it) }
             if (active != null && caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) == true) {
                 current = active
+                lastPublishedNet = active
                 readLink(cm.getLinkProperties(active))
             }
         }
-        PluginHost.emit("vpn", "network", snapshot())
+        PluginHost.emit("vpn", "network", snapshot(false))
 
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
@@ -370,18 +572,24 @@ internal object NetworkMonitor {
     }
 
     private fun publish() {
-        val lp = current?.let { runCatching { cm.getLinkProperties(it) }.getOrNull() }
+        val net = current
+        val switched = net != null && net != lastPublishedNet
+        if (net != null) {
+            lastPublishedNet = net
+        }
+        val lp = net?.let { runCatching { cm.getLinkProperties(it) }.getOrNull() }
         val changed = readLink(lp)
-        TsudokuVpnService.instance?.updateUnderlying(current)
-        if (changed) {
-            PluginHost.emit("vpn", "network", snapshot())
+        TsudokuVpnService.instance?.updateUnderlying(net)
+        if (changed || switched) {
+            PluginHost.emit("vpn", "network", snapshot(switched))
         }
     }
 
-    fun snapshot(): JSONObject = JSONObject()
+    fun snapshot(switched: Boolean = false): JSONObject = JSONObject()
         .put("dns", JSONArray(dns))
         .put("has6", has6)
         .put("lan", lan)
+        .put("switched", switched)
 
     private fun isGlobalIPv6(a: InetAddress): Boolean {
         if (a !is Inet6Address) return false
@@ -415,6 +623,13 @@ class TsudokuVpnService : VpnService() {
         }
         promoteForeground()
         instance = this
+        TsudokuTileService.requestSync(this)
+        if (intent?.action == SERVICE_INTERFACE) {
+            // Started by Android System Always-on VPN (e.g. at boot).
+            HostImpl.startHeadless(applicationContext)
+            NetworkMonitor.start(applicationContext)
+            VpnBridge.requestAlwaysOnConnect()
+        }
         val waiters = ArrayList(pending)
         pending.clear()
         for (w in waiters) w(this)
@@ -429,6 +644,7 @@ class TsudokuVpnService : VpnService() {
 
     override fun onDestroy() {
         if (instance === this) instance = null
+        TsudokuTileService.requestSync(this)
         super.onDestroy()
     }
 
@@ -444,9 +660,14 @@ class TsudokuVpnService : VpnService() {
     fun updateTitle(title: String) {
         if (title.isNotEmpty() && title != currentTitle) {
             currentTitle = title
-            getSystemService(NotificationManager::class.java)
-                ?.notify(NOTIFICATION_ID, buildNotification(currentTitle))
+            refreshNotification()
         }
+    }
+
+    fun refreshNotification() {
+        ensureChannel()
+        getSystemService(NotificationManager::class.java)
+            ?.notify(NOTIFICATION_ID, buildNotification(currentTitle))
     }
 
     fun updateUnderlying(network: Network?) {
@@ -458,7 +679,14 @@ class TsudokuVpnService : VpnService() {
         }
     }
 
-    fun openTun(mtu: Int, addresses: List<String>, dns: List<String>, routes: List<String>): Int {
+    fun openTun(
+        mtu: Int,
+        addresses: List<String>,
+        dns: List<String>,
+        routes: List<String>,
+        appMode: String,
+        apps: List<String>,
+    ): Int {
         val b = Builder()
             .setSession("tsudoku")
             .setMtu(mtu)
@@ -473,8 +701,30 @@ class TsudokuVpnService : VpnService() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         b.setConfigureIntent(openIntent)
-        // The app's own sockets, the core's, reach the network beside the TUN.
-        b.addDisallowedApplication(packageName)
+
+        if (appMode == "only" && apps.isNotEmpty()) {
+            var added = 0
+            for (pkg in apps) {
+                if (pkg == packageName) continue
+                if (runCatching { b.addAllowedApplication(pkg) }.isSuccess) {
+                    added++
+                }
+            }
+            if (added == 0) {
+                throw PluginFailure("Apps", if (VpnUiState.zh) "所选分应用代理软件均未安装" else "None of the selected apps are installed")
+            }
+        } else {
+            // The app's own sockets, the core's, reach the network beside the TUN.
+            b.addDisallowedApplication(packageName)
+            if (appMode == "bypass") {
+                for (pkg in apps) {
+                    if (pkg != packageName) {
+                        runCatching { b.addDisallowedApplication(pkg) }
+                    }
+                }
+            }
+        }
+
         val net = NetworkMonitor.current
         if (net != null) b.setUnderlyingNetworks(arrayOf(net))
         lastUnderlying = net
@@ -504,6 +754,7 @@ class TsudokuVpnService : VpnService() {
         lastUnderlying = null
         underlyingSet = false
         if (instance === this) instance = null
+        TsudokuTileService.requestSync(this)
         @Suppress("DEPRECATION")
         stopForeground(true)
         stopSelf()
@@ -511,7 +762,8 @@ class TsudokuVpnService : VpnService() {
 
     private fun ensureChannel() {
         val nm = getSystemService(NotificationManager::class.java) ?: return
-        val ch = NotificationChannel(CHANNEL_ID, "VPN", NotificationManager.IMPORTANCE_LOW).apply {
+        val name = if (VpnUiState.zh) "VPN 服务" else "VPN"
+        val ch = NotificationChannel(CHANNEL_ID, name, NotificationManager.IMPORTANCE_LOW).apply {
             setShowBadge(false)
         }
         nm.createNotificationChannel(ch)
@@ -530,16 +782,26 @@ class TsudokuVpnService : VpnService() {
             Intent(this, TsudokuVpnService::class.java).setAction(ACTION_DISCONNECT),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val icon = applicationInfo.icon.takeIf { it != 0 } ?: android.R.drawable.ic_lock_lock
+        val zh = VpnUiState.zh
+        val nodeLabel = VpnUiState.node.ifEmpty { title }
+        val statusPrefix = when (VpnUiState.phase) {
+            "starting" -> if (zh) "正在连接" else "Connecting"
+            else -> if (zh) "已连接" else "Connected"
+        }
+        val body = if (nodeLabel.isNotEmpty() && nodeLabel != "tsudoku") "$statusPrefix · $nodeLabel" else statusPrefix
+        val stopLabel = if (zh) "断开" else "Disconnect"
+
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(icon)
+            .setSmallIcon(StatusGlyph.compat(this))
             .setContentTitle("tsudoku")
-            .setContentText(title)
+            .setContentText(body)
             .setContentIntent(open)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
-            .addAction(0, "Disconnect", disconnect)
+            .addAction(0, stopLabel, disconnect)
             .build()
     }
 
@@ -580,6 +842,82 @@ class TsudokuVpnService : VpnService() {
         fun stop() {
             pending.clear()
             instance?.stopVpn()
+        }
+    }
+}
+
+/** Quick Settings tile allowing one-tap VPN toggle directly from Android's pull-down shade. */
+class TsudokuTileService : TileService() {
+    override fun onStartListening() {
+        super.onStartListening()
+        syncTile()
+    }
+
+    override fun onClick() {
+        super.onClick()
+        if (isLocked) {
+            unlockAndRun { handleTap() }
+        } else {
+            handleTap()
+        }
+    }
+
+    private fun handleTap() {
+        val active = TsudokuVpnService.instance != null || VpnUiState.phase != "idle"
+        if (!active && (VpnService.prepare(this) != null || (VpnUiState.synced && !VpnUiState.hasNode))) {
+            openApp()
+            return
+        }
+        HostImpl.startHeadless(applicationContext)
+        NetworkMonitor.start(applicationContext)
+        VpnBridge.requestTileToggle()
+        qsTile?.let { t ->
+            t.state = if (active) Tile.STATE_INACTIVE else Tile.STATE_ACTIVE
+            t.updateTile()
+        }
+    }
+
+    private fun openApp() {
+        val intent = Intent(this, MyGoActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val pi = PendingIntent.getActivity(
+                this,
+                2,
+                intent,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            startActivityAndCollapse(pi)
+        } else {
+            @Suppress("DEPRECATION")
+            startActivityAndCollapse(intent)
+        }
+    }
+
+    private fun syncTile() {
+        val t = qsTile ?: return
+        val active = TsudokuVpnService.instance != null || VpnUiState.phase == "running" || VpnUiState.phase == "starting"
+        val zh = VpnUiState.zh
+        t.label = "tsudoku"
+        t.icon = StatusGlyph.platform(this)
+        t.state = if (active) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            t.subtitle = when {
+                VpnUiState.phase == "starting" -> if (zh) "正在连接…" else "Connecting…"
+                active && VpnUiState.node.isNotEmpty() -> VpnUiState.node
+                active -> if (zh) "已连接" else "Connected"
+                VpnUiState.node.isNotEmpty() -> VpnUiState.node
+                else -> if (zh) "未连接" else "Offline"
+            }
+        }
+        t.updateTile()
+    }
+
+    companion object {
+        fun requestSync(ctx: Context) {
+            runCatching {
+                requestListeningState(ctx.applicationContext, ComponentName(ctx.applicationContext, TsudokuTileService::class.java))
+            }
         }
     }
 }
