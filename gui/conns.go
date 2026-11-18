@@ -1,6 +1,7 @@
 package gui
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -12,7 +13,10 @@ import (
 // The connections are asked for each second while their page shows, and
 // set as a table, the newest first.
 
-func (a *App) connsPage(c *ui.Context, p *palette) {
+// connsShown chooses the connections to show, the newest first, again only
+// as the list or the search changes, and returns them as indexes of the
+// session's.
+func (a *App) connsShown() []int {
 	s := a.ses
 	q := strings.ToLower(strings.TrimSpace(a.v.query))
 	var at *ctl.Connection
@@ -20,31 +24,34 @@ func (a *App) connsPage(c *ui.Context, p *palette) {
 		at = &s.conns[0]
 	}
 	if at != a.v.connAt || len(s.conns) != a.v.connN || q != a.v.connQ || a.v.connIdx == nil {
-		idx := a.v.connIdx[:0] // chosen again only as the list or the search changes
+		idx := a.v.connIdx[:0]
 		for i := len(s.conns) - 1; i >= 0; i-- {
 			if q == "" || matches(&s.conns[i], q) {
 				idx = append(idx, i)
 			}
 		}
 		a.v.connIdx, a.v.connAt, a.v.connN, a.v.connQ = idx, at, len(s.conns), q
+		a.v.connTxt = slices.Grow(a.v.connTxt[:0], len(idx))[:len(idx)]
+		clear(a.v.connTxt)
 	}
-	idx := a.v.connIdx
+	return a.v.connIdx
+}
+
+func (a *App) connsPage(c *ui.Context, p *palette) {
+	s := a.ses
+	idx := a.connsShown()
+	q := a.v.connQ
 
 	pt, px, pb := pagePad(c)
-	stacked := compact(c) || medium(c)
+	stacked := medium(c)
 	closeW := float32(30)
 	if mobile {
 		closeW = 36
 	}
 	ui.Column(c).Fill().Padding(pt, px, pb).Children(func() {
 		pageHead(c, p, pageConns, func() {
-			sf := ui.SearchField(c, &a.v.query).Placeholder(tr("Host, IP or rule")).
-				Capitalize(ui.CapitalizeNone).Autocorrect(false)
-			if compact(c) {
-				sf.Grow(1).MinWidth(150)
-			} else {
-				sf.Width(220)
-			}
+			ui.SearchField(c, &a.v.query).Placeholder(tr("Host, IP or rule")).
+				Capitalize(ui.CapitalizeNone).Autocorrect(false).Width(220)
 			if ui.Button(c, tr("Close all")).Disabled(len(s.conns) == 0).Clicked() {
 				s.send(ctl.Command{Close: "*"})
 			}

@@ -17,58 +17,7 @@ const probeURL = "https://www.gstatic.com/generate_204"
 
 func (a *App) overview(c *ui.Context, p *palette) {
 	s := a.ses
-	w, h := c.Size()
-	if compact(c) {
-		top, _, bottom, _ := c.SafeArea()
-		navH := float32(bottomNavHeight)
-		if bottom > 120 {
-			navH = 0
-		}
-		minH := max(0, h-top-bottom-mastheadHeight-navH)
-		px := float32(20)
-		headSz := float32(46)
-		cellSz := float32(16)
-		if w > 0 && w < 375 {
-			px, headSz, cellSz = 16, 40, 15
-		}
-		boardW := 9 * cellSz
-		ui.Scroll(c).Fill().Children(func() {
-			ui.Column(c).MinHeight(minH).Padding(16, px, 12).Children(func() {
-				ui.Row(c).AlignItems(ui.Center).Gap(12).Children(func() {
-					ui.Column(c).Grow(1).Shrink(1).Gap(6).Children(func() {
-						label(c, "01 — "+tr("Status")).TextColor(p.muted)
-						a.headlineSize(c, p, headSz)
-					})
-					if bigSwitchSize(c, p, s.phase, 92, 48) {
-						mygo.Haptics.Medium()
-						a.toggle()
-					}
-				})
-				ui.Box(c).Height(6)
-				a.subline(c, p)
-				ui.Box(c).Height(12)
-				hairline(c, p)
-				ui.Box(c).Padding(10, 0).Children(func() {
-					a.controlsAt(c, p, 0)
-				})
-				hairline(c, p)
-				ui.Column(c).Grow(1).MinHeight(120).Padding(12, 0, 6).Children(func() {
-					a.trafficMin(c, p, 96)
-				})
-				hairline(c, p)
-				ui.Row(c).Padding(12, 0, 2).AlignItems(ui.Stretch).Children(func() {
-					a.statsLedger(c, p)
-					ui.Box(c).Width(1).Background(p.rule)
-					ui.Column(c).Padding(4, 0, 0, 16).Gap(8).Children(func() {
-						label(c, tr("Puzzle")).TextColor(p.muted)
-						a.gridDraw(c, p, boardW, boardW)
-					})
-				})
-			})
-		})
-		return
-	}
-
+	_, h := c.Size()
 	if short(c) {
 		top, _, bottom, _ := c.SafeArea()
 		minH := max(0, h-top-bottom)
@@ -568,35 +517,6 @@ func liveFigure(c *ui.Context, s string, size float32) ui.Element {
 	return e
 }
 
-// statsLedger stacks the four session figures beside the sudoku on a phone.
-func (a *App) statsLedger(c *ui.Context, p *palette) {
-	cells := a.statCells()
-	ui.Column(c).Grow(1).Shrink(1).Padding(0, 16, 0, 0).Justify(ui.SpaceBetween).Children(func() {
-		for i, x := range cells {
-			pt, pb := float32(8), float32(8)
-			switch i {
-			case 0:
-				pt = 2
-			case len(cells) - 1:
-				pb = 0
-			}
-			row := ui.Row(c.Key(i)).Padding(pt, 0, pb, 0).Gap(8).AlignItems(ui.Baseline)
-			if i < len(cells)-1 {
-				row.BorderWidth(0, 0, 1, 0).BorderColor(p.faint)
-			}
-			row.Children(func() {
-				label(c, tr(x.name)).TextColor(p.muted).Grow(1)
-				ui.Row(c).Gap(3).AlignItems(ui.Baseline).Children(func() {
-					liveFigure(c, x.n, 19)
-					if x.u != "" {
-						ui.Text(c, x.u).Font(mono).FontSize(9.5).TextColor(p.muted)
-					}
-				})
-			})
-		}
-	})
-}
-
 // statsGrid sets the four session figures in a 2×2 architectural grid,
 // filling the height of the puzzle beside it.
 func (a *App) statsGrid(c *ui.Context, p *palette, sz float32) {
@@ -675,7 +595,7 @@ func (a *App) statsPad(c *ui.Context, p *palette, py float32) {
 // system proxy.
 func (a *App) controls(c *ui.Context, p *palette) {
 	topPad := float32(16)
-	if compact(c) || short(c) {
+	if short(c) {
 		topPad = 12
 	}
 	a.controlsAt(c, p, topPad)

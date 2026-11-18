@@ -339,6 +339,32 @@ func TestPhone(t *testing.T) {
 	a.v.edit, a.v.qr = nil, a.st.Nodes[0].ID
 	render("phone-nodes-share", a.view, 390, 844, false, 44, 0, 24, 0)
 
+	// The tabs, the pages that push over the settings, and Back.
+	at := fakeApp(running)
+	tp := render("", at.view, 390, 844, false, 44, 0, 24, 0)
+	for i, want := range []page{pageOverview, pageNodes, pageLogs, pageSettings} {
+		tp.ClickAt(390*(float32(i)+0.5)/4, 790)
+		tp.Frame()
+		if at.v.page != want {
+			t.Fatalf("tab %d shows page %v, want %v", i, at.v.page, want)
+		}
+	}
+	at.v.page, at.v.actConns = pageRules, true
+	tp.Frame()
+	tp.Key(0, ui.KeyBack)
+	tp.Frame()
+	if at.v.page != pageSettings {
+		t.Fatalf("Back on Rules landed on page %v, want pageSettings", at.v.page)
+	}
+	tp.ClickAt(390*2.5/4, 790)
+	tp.Frame()
+	if at.v.page != pageConns {
+		t.Fatalf("the activity tab shows page %v, want pageConns, which it showed last", at.v.page)
+	}
+	at.v.page, at.v.menuID, at.v.menuOpen = pageNodes, at.st.Nodes[1].ID, true
+	render("phone-nodes-menu", at.view, 390, 844, false, 44, 0, 24, 0)
+	at.v.menuOpen = false
+
 	// Tap-to-pin on Usage chart.
 	au := fakeApp(running)
 	au.v.page = pageUsage

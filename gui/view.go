@@ -22,14 +22,14 @@ const (
 	pageSettings
 )
 
-var pages = [...]struct{ name, short, icon string }{
-	{"Overview", "Home", "gauge"},
-	{"Nodes", "Nodes", "server"},
-	{"Connections", "Conns", "activity"},
-	{"Rules", "Rules", "list-tree"},
-	{"Logs", "Logs", "scroll-text"},
-	{"Usage", "Usage", "chart-column"},
-	{"Settings", "Prefs", "settings-2"},
+var pages = [...]struct{ name, icon string }{
+	{"Overview", "gauge"},
+	{"Nodes", "server"},
+	{"Connections", "activity"},
+	{"Rules", "list-tree"},
+	{"Logs", "scroll-text"},
+	{"Usage", "chart-column"},
+	{"Settings", "settings-2"},
 }
 
 // view is what the window shows, beyond the session.
@@ -52,7 +52,11 @@ type view struct {
 	usagePinned bool // a bar of the usage chart held by tap
 	usageBar    int
 
-	connIdx    []int // the rows shown, reused
+	menuOpen   bool        // the node's menu (long press) shows
+	menuID     string      // the node it is of
+	actConns   bool        // the phone's activity tab shows connections, not logs
+	connIdx    []int       // the rows shown, reused
+	connTxt    [][2]string // the shown rows' text, by row, made as they are drawn
 	connAt     *ctl.Connection
 	connN      int
 	connQ      string
@@ -71,12 +75,10 @@ type view struct {
 const (
 	railWidth       = 212
 	railMediumWidth = 188
-	mastheadHeight  = 50
-	bottomNavHeight = 58
 )
 
 // compact reports whether a mobile screen is narrow, as a phone held upright,
-// where the rail moves to a bar at the foot and pages stack into one column.
+// which has its own interface (phone.go): tabs at the foot, one page at a time.
 // Desktop windows have a minimum width of 880 and always keep the desktop layout.
 func compact(c *ui.Context) bool {
 	if !mobile {
@@ -117,23 +119,19 @@ func (a *App) view(c *ui.Context) {
 		a.resuming = false
 		mygo.RunOnMain(vpn.FrameShown)
 	}
-	if mobile && a.v.page != pageOverview && a.v.edit == nil && a.v.qr == "" && a.v.apps == nil && !a.v.sudo.open {
+	if mobile && a.v.page != pageOverview && a.v.edit == nil && a.v.qr == "" && a.v.apps == nil && !a.v.sudo.open && !a.v.menuOpen {
 		c.OnWindowShortcut(0, ui.KeyBack, func() {
 			mygo.Haptics.Selection()
+			if compact(c) && (a.v.page == pageRules || a.v.page == pageUsage) {
+				a.goTo(pageSettings) // from a page of the settings, back to them
+				return
+			}
 			a.goTo(pageOverview)
 		})
 	}
 
 	if compact(c) {
-		ui.Column(c).Fill().AlignItems(ui.Stretch).Children(func() {
-			a.masthead(c, p)
-			ui.Box(c).Grow(1).Clip().Children(func() {
-				ui.Column(c.Key(a.v.page)).Absolute().Fill().Transition(pageMotion).Children(func() {
-					a.pageView(c, p)
-				})
-			})
-			a.bottomNav(c, p)
-		})
+		a.phone(c, p)
 		a.sudoDialog(c, p)
 		return
 	}
@@ -170,102 +168,6 @@ func (a *App) pageView(c *ui.Context, p *palette) {
 	case pageSettings:
 		a.settingsPage(c, p)
 	}
-}
-
-// masthead is the header on a phone: the wordmark and the session's state.
-func (a *App) masthead(c *ui.Context, p *palette) {
-	s := a.ses
-	w, _ := c.Size()
-	px := float32(20)
-	if w > 0 && w < 375 {
-		px = 16
-	}
-	ui.Row(c).Height(mastheadHeight).Padding(0, px).Gap(10).AlignItems(ui.Center).
-		BorderWidth(0, 0, 1, 0).BorderColor(p.rule).Children(func() {
-		brand := ui.Row(c).Gap(6).AlignItems(ui.Baseline).Cursor(ui.CursorPointer)
-		brand.Children(func() {
-			display(c, "tsudoku", 25).LetterSpacing(-0.5)
-			ui.Box(c).Size(6, 6).Background(p.accent)
-		})
-		if brand.Clicked() && a.v.page != pageOverview {
-			mygo.Haptics.Selection()
-			a.goTo(pageOverview)
-		}
-		ui.Spacer(c)
-
-		status := ui.Row(c).Height(30).Padding(0, 10).Gap(7).Radius(15).AlignItems(ui.Center).
-			Border(1, p.rule).Cursor(ui.CursorPointer).Focusable().Shrink(1)
-		if status.Pressed() || status.Hovered() {
-			status.Background(p.ink.Alpha(0.05))
-		}
-		status.Children(func() {
-			dot := ui.Box(c).Size(6, 6)
-			col := p.muted.Alpha(0.55)
-			switch s.phase {
-			case running:
-				col = p.accent
-			case starting:
-				col = p.accent.Alpha(0.3 + 0.7*pulse(dot, "pulse", 1200*time.Millisecond))
-			}
-			dot.Background(col)
-			label(c, tr(phaseName[s.phase])).TextColor(p.ink)
-			if n := a.st.Node(a.st.Current); n != nil && a.v.page != pageOverview {
-				ui.Box(c).Size(3, 3).Radius(1.5).Background(p.muted.Alpha(0.55))
-				ui.Text(c, n.Name).FontSize(11.5).TextColor(p.muted).SingleLine().Shrink(1).MaxWidth(116)
-			}
-		})
-		if status.Clicked() {
-			mygo.Haptics.Selection()
-			if a.v.page == pageOverview || a.st.Node(a.st.Current) == nil {
-				a.goTo(pageNodes)
-			} else {
-				a.goTo(pageOverview)
-			}
-		}
-	})
-}
-
-// bottomNav is the bar of pages at the foot of a phone's screen, hidden
-// while the keyboard is up.
-func (a *App) bottomNav(c *ui.Context, p *palette) {
-	_, _, bottom, _ := c.SafeArea()
-	if bottom > 120 {
-		return
-	}
-	ui.Row(c).FillWidth().Padding(0, 2, bottom, 2).Margin(0, 0, -bottom, 0).
-		Background(p.paper).BorderWidth(1, 0, 0, 0).BorderColor(p.rule).Role(ui.RoleTabList).Children(func() {
-		for i, pg := range pages {
-			on := a.v.page == page(i)
-			it := ui.Column(c.Key(i)).Grow(1).Basis(0).Height(bottomNavHeight).AlignItems(ui.Center).Justify(ui.Center).Gap(4).
-				Cursor(ui.CursorPointer).Focusable().Role(ui.RoleTab).Label(tr(pg.name)).Checked(on)
-			bg := ui.Transparent
-			if it.Pressed() {
-				bg = p.ink.Alpha(0.045)
-			}
-			it.Background(it.AnimateColor("bg", bg, ui.Snappy))
-			ink := p.muted
-			if on || it.Hovered() || it.Pressed() {
-				ink = p.ink
-			}
-			ink = it.AnimateColor("ink", ink, ui.Snappy)
-			weight := 400
-			if on {
-				weight = 600
-			}
-			it.Children(func() {
-				if on {
-					ui.Box(c.Key("mark")).Absolute().Top(0).Left(8).Right(8).Height(2).Background(p.accent).
-						Transition(ui.ElementTransition{Animation: &ui.Snappy, Match: marker{"nav"}})
-				}
-				ui.Icon(c, icon[pg.icon]).FontSize(17.5).TextColor(ink)
-				ui.Text(c, tr(pg.short)).FontSize(10).FontWeight(weight).TextColor(ink).SingleLine().NoWrap()
-			})
-			if it.Clicked() && !on {
-				mygo.Haptics.Selection()
-				a.goTo(page(i))
-			}
-		}
-	})
 }
 
 var pageMotion = ui.ElementTransition{

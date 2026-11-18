@@ -79,6 +79,10 @@ func (a *App) settingsPage(c *ui.Context, p *palette) {
 	}
 	d := v.prefs
 	dirty := *d != saved
+	if compact(c) {
+		a.phoneSettings(c, p, s, d, saved)
+		return
+	}
 
 	pt, px, _ := pagePad(c)
 	ui.Column(c).Fill().Children(func() {
@@ -90,20 +94,11 @@ func (a *App) settingsPage(c *ui.Context, p *palette) {
 				a.tunPrefs(c, p, s, d)
 				a.apiPrefs(c, p, s, d)
 				part(c, p, "05", tr("Logs"), func() {
-					if compact(c) {
-						ui.Column(c.Key("Level")).Padding(16, 0).Gap(10).BorderWidth(0, 0, 1, 0).BorderColor(p.faint).Children(func() {
-							name(c, tr("Level"), "")
-							if l, ok := choice(c, p, "log", logIndex(s.Log), tr("Errors"), tr("Warnings"), tr("Info"), tr("Debug")); ok {
-								a.setLog(logLevels[l])
-							}
-						})
-					} else {
-						row(c, p, tr("Level"), "", func() {
-							if l, ok := choice(c, p, "log", logIndex(s.Log), tr("Errors"), tr("Warnings"), tr("Info"), tr("Debug")); ok {
-								a.setLog(logLevels[l])
-							}
-						})
-					}
+					row(c, p, tr("Level"), "", func() {
+						if l, ok := choice(c, p, "log", logIndex(s.Log), tr("Errors"), tr("Warnings"), tr("Info"), tr("Debug")); ok {
+							a.setLog(logLevels[l])
+						}
+					})
 				})
 				a.about(c, p)
 			})
@@ -111,41 +106,22 @@ func (a *App) settingsPage(c *ui.Context, p *palette) {
 		if dirty {
 			_, _, bot, _ := c.SafeArea()
 			botPad := float32(14)
-			if mobile && !compact(c) {
+			if mobile {
 				botPad = max(14, bot+8)
 			}
 			bar := ui.ElementTransition{Animation: &ui.Smooth, Enter: &ui.Motion{Y: 24, Opacity: 0}, Exit: &ui.Motion{Y: 24, Opacity: 0}}
-			if compact(c) {
-				ui.Column(c.Key("apply")).Padding(12, px, 12, px).Gap(10).
-					Background(p.paper).BorderWidth(1, 0, 0, 0).BorderColor(p.rule).Transition(bar).
-					Children(func() {
-						ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-							ui.Box(c).Size(7, 7).Background(p.accent)
-							ui.Text(c, tr("Changes not applied. Applying starts the connection again.")).FontSize(12.5).TextColor(p.muted).Grow(1).Shrink(1)
-						})
-						ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
-							if ui.Button(c, tr("Revert")).Clicked() {
-								*d = saved
-							}
-							if ui.PrimaryButton(c, tr("Apply")).Clicked() {
-								a.apply(*d)
-							}
-						})
-					})
-			} else {
-				ui.Row(c.Key("apply")).Padding(14, px, botPad, px).Gap(10).AlignItems(ui.Center).
-					Background(p.paper).BorderWidth(1, 0, 0, 0).BorderColor(p.rule).Transition(bar).
-					Children(func() {
-						ui.Box(c).Size(7, 7).Background(p.accent)
-						ui.Text(c, tr("Changes not applied. Applying starts the connection again.")).FontSize(13).TextColor(p.muted).Grow(1).Shrink(1)
-						if ui.Button(c, tr("Revert")).Clicked() {
-							*d = saved
-						}
-						if ui.PrimaryButton(c, tr("Apply")).Clicked() {
-							a.apply(*d)
-						}
-					})
-			}
+			ui.Row(c.Key("apply")).Padding(14, px, botPad, px).Gap(10).AlignItems(ui.Center).
+				Background(p.paper).BorderWidth(1, 0, 0, 0).BorderColor(p.rule).Transition(bar).
+				Children(func() {
+					ui.Box(c).Size(7, 7).Background(p.accent)
+					ui.Text(c, tr("Changes not applied. Applying starts the connection again.")).FontSize(13).TextColor(p.muted).Grow(1).Shrink(1)
+					if ui.Button(c, tr("Revert")).Clicked() {
+						*d = saved
+					}
+					if ui.PrimaryButton(c, tr("Apply")).Clicked() {
+						a.apply(*d)
+					}
+				})
 		}
 	})
 	if mobile {
@@ -262,64 +238,34 @@ func (a *App) tunPrefs(c *ui.Context, p *palette, s *profile.Settings, d *prefs)
 }
 
 func (a *App) apiPrefs(c *ui.Context, p *palette, s *profile.Settings, d *prefs) {
-	narrow := compact(c)
 	part(c, p, "04", tr("External API"), func() {
-		if narrow {
-			ui.Column(c.Key("Listen")).Padding(14, 0).Gap(6).BorderWidth(0, 0, 1, 0).BorderColor(p.faint).Children(func() {
-				name(c, tr("Listen"), "")
-				underline(c, p, &d.listen).Font(mono).Placeholder("127.0.0.1:9090").Label(tr("Listen")).
-					Keyboard(ui.KeyboardURL).Capitalize(ui.CapitalizeNone).Autocorrect(false).ReturnKey(ui.ReturnDone)
+		row(c, p, tr("Listen"), "", func() {
+			slot(c, func() {
+				underline(c, p, &d.listen).Font(mono).Grow(1).Placeholder("127.0.0.1:9090").Label(tr("Listen")).
+					Keyboard(ui.KeyboardURL).Capitalize(ui.CapitalizeNone).Autocorrect(false)
+				ui.Box(c).Width(64)
 			})
-			ui.Column(c.Key("Secret")).Padding(14, 0).Gap(6).BorderWidth(0, 0, 1, 0).BorderColor(p.faint).Children(func() {
-				name(c, tr("Secret"), "")
-				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-					in := underline(c, p, &d.secret).Font(mono).Grow(1).Label(tr("Secret")).
-						Capitalize(ui.CapitalizeNone).Autocorrect(false).ReturnKey(ui.ReturnDone)
-					if !a.v.showSecret {
-						in.Password()
-					}
-					ic, tip := "eye", tr("Show")
-					if a.v.showSecret {
-						ic, tip = "eye-off", tr("Hide")
-					}
-					if iconButton(c, p, ic, tip) {
-						a.v.showSecret = !a.v.showSecret
-					}
-					if iconButton(c, p, "refresh-cw", tr("Make one")) {
-						d.secret = secret()
-						a.v.showSecret = true
-					}
-				})
+		})
+		row(c, p, tr("Secret"), "", func() {
+			slot(c, func() {
+				in := underline(c, p, &d.secret).Font(mono).Grow(1).Label(tr("Secret")).
+					Capitalize(ui.CapitalizeNone).Autocorrect(false)
+				if !a.v.showSecret {
+					in.Password()
+				}
+				ic, tip := "eye", tr("Show")
+				if a.v.showSecret {
+					ic, tip = "eye-off", tr("Hide")
+				}
+				if iconButton(c, p, ic, tip) {
+					a.v.showSecret = !a.v.showSecret
+				}
+				if iconButton(c, p, "refresh-cw", tr("Make one")) {
+					d.secret = secret()
+					a.v.showSecret = true
+				}
 			})
-		} else {
-			row(c, p, tr("Listen"), "", func() {
-				slot(c, func() {
-					underline(c, p, &d.listen).Font(mono).Grow(1).Placeholder("127.0.0.1:9090").Label(tr("Listen")).
-						Keyboard(ui.KeyboardURL).Capitalize(ui.CapitalizeNone).Autocorrect(false)
-					ui.Box(c).Width(64)
-				})
-			})
-			row(c, p, tr("Secret"), "", func() {
-				slot(c, func() {
-					in := underline(c, p, &d.secret).Font(mono).Grow(1).Label(tr("Secret")).
-						Capitalize(ui.CapitalizeNone).Autocorrect(false)
-					if !a.v.showSecret {
-						in.Password()
-					}
-					ic, tip := "eye", tr("Show")
-					if a.v.showSecret {
-						ic, tip = "eye-off", tr("Hide")
-					}
-					if iconButton(c, p, ic, tip) {
-						a.v.showSecret = !a.v.showSecret
-					}
-					if iconButton(c, p, "refresh-cw", tr("Make one")) {
-						d.secret = secret()
-						a.v.showSecret = true
-					}
-				})
-			})
-		}
+		})
 		if !mobile {
 			row(c, p, tr("Dashboard"), "", func() {
 				slot(c, func() {
@@ -675,9 +621,9 @@ func (a *App) chooseFolder(d *prefs) {
 }
 
 // part is a section of the settings: its number and name to the left, its
-// rows to the right; stacked on a phone or an upright tablet.
+// rows to the right; stacked on an upright tablet.
 func part(c *ui.Context, p *palette, n, title string, rows func()) {
-	if compact(c) || medium(c) {
+	if medium(c) {
 		ui.Column(c.Key(n)).Padding(24, 0, 4).Gap(6).Children(func() {
 			ui.Row(c).Gap(8).Padding(0, 0, 6).BorderWidth(0, 0, 1, 0).BorderColor(p.rule).AlignItems(ui.Baseline).Children(func() {
 				ui.Text(c, n).Font(mono).FontSize(10).TextColor(p.accent)
@@ -698,11 +644,7 @@ func part(c *ui.Context, p *palette, n, title string, rows func()) {
 
 // row is a setting: its name, and its value or control at the end.
 func row(c *ui.Context, p *palette, title, value string, control func()) {
-	gap := float32(24)
-	if compact(c) {
-		gap = 12
-	}
-	ui.Row(c.Key(title)).Padding(16, 0).Gap(gap).AlignItems(ui.Center).
+	ui.Row(c.Key(title)).Padding(16, 0).Gap(24).AlignItems(ui.Center).
 		BorderWidth(0, 0, 1, 0).BorderColor(p.faint).Children(func() {
 		ui.Column(c).Grow(1).Shrink(1).Children(func() { name(c, title, value) })
 		if control != nil {

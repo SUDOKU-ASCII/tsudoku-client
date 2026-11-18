@@ -23,11 +23,11 @@ import (
 
 func pagePad(c *ui.Context) (top, x, bottom float32) {
 	w, _ := c.Size()
-	if compact(c) {
+	if compact(c) { // a page under a bar of its own
 		if w > 0 && w < 375 {
-			return 18, 16, 14
+			return 12, 16, 14
 		}
-		return 18, 20, 16
+		return 12, 20, 16
 	}
 	if short(c) {
 		return 18, 28, 14
@@ -52,11 +52,7 @@ func (a *App) nodes(c *ui.Context, p *palette) {
 		}
 		pageHead(c, p, pageNodes, func() {
 			if len(a.st.Nodes) > 0 && ui.Button(c, tr("Test all")).Clicked() {
-				ids := make([]string, len(a.st.Nodes))
-				for i, n := range a.st.Nodes {
-					ids[i] = n.ID
-				}
-				a.test(ids...)
+				a.testAll()
 			}
 			if ui.Button(c, tr("Paste link")).Clicked() {
 				a.paste(mygo.Clipboard.ReadText())
@@ -84,46 +80,25 @@ func (a *App) nodeRow(c *ui.Context, p *palette, i int) {
 	n := &a.st.Nodes[i]
 	c = c.Key(n.ID)
 	on := n.ID == a.st.Current
-	narrow := compact(c)
-	gap := float32(20)
-	if narrow {
-		gap = 10
-	}
-	row := ui.Row(c).Height(68).Padding(0, 4).Gap(gap).BorderWidth(0, 0, 1, 0).BorderColor(p.rule).
+	row := ui.Row(c).Height(68).Padding(0, 4).Gap(20).BorderWidth(0, 0, 1, 0).BorderColor(p.rule).
 		Cursor(ui.CursorPointer).Focusable().Label(n.Name).
 		Transition(ui.ElementTransition{Animation: &ui.Smooth, Enter: &ui.Motion{Y: 8, Opacity: 0}, Exit: &ui.Motion{Collapse: true, Opacity: 0}})
 	hot := row.Hovered() || row.FocusWithin()
 	row.Background(row.AnimateColor("bg", p.ink.Alpha(0.035*b2f(hot)), ui.Snappy))
 	row.Children(func() {
 		ui.Box(c).Size(7, 7).Background(p.accent).Opacity(row.AnimateTo("on", b2f(on), ui.Snappy))
-		if !narrow {
-			ui.Text(c, strconv.Itoa(i+1)).Font(mono).FontSize(10).TextColor(p.muted).Width(18)
-		}
+		ui.Text(c, strconv.Itoa(i+1)).Font(mono).FontSize(10).TextColor(p.muted).Width(18)
 		ui.Column(c).Grow(1).Shrink(1).Gap(4).Children(func() {
-			w := 500
-			if on && narrow {
-				w = 600
-			}
-			ui.Text(c, n.Name).FontSize(15).FontWeight(w).SingleLine()
-			sub := n.Config.Server
-			if narrow {
-				if trs := traits(&n.Config); len(trs) > 0 {
-					sub += " · " + strings.Join(trs, " · ")
-				}
-			}
-			ui.Text(c, sub).Font(mono).FontSize(11).TextColor(p.muted).SingleLine()
+			ui.Text(c, n.Name).FontSize(15).FontWeight(500).SingleLine()
+			ui.Text(c, n.Config.Server).Font(mono).FontSize(11).TextColor(p.muted).SingleLine()
 		})
-		if !narrow {
-			for _, t := range traits(&n.Config) {
-				ui.Text(c, t).Font(mono).FontSize(10).LetterSpacing(0.4).TextColor(p.muted).
-					Padding(3, 7).Border(1, p.rule).Radius(3).NoWrap()
-			}
+		for _, t := range traits(&n.Config) {
+			ui.Text(c, t).Font(mono).FontSize(10).LetterSpacing(0.4).TextColor(p.muted).
+				Padding(3, 7).Border(1, p.rule).Radius(3).NoWrap()
 		}
 		a.latency(c, p, n.ID)
 		toolsOp := b2f(hot)
-		if narrow {
-			toolsOp = 0.85
-		} else if mobile {
+		if mobile {
 			toolsOp = max(0.68, toolsOp)
 		}
 		ui.Row(c).Gap(2).Opacity(row.AnimateTo("tools", toolsOp, ui.Snappy)).Children(func() {
@@ -134,7 +109,7 @@ func (a *App) nodeRow(c *ui.Context, p *palette, i int) {
 				a.v.edit = newEditor(n)
 			}
 		})
-		if !narrow && !medium(c) {
+		if !medium(c) {
 			if on {
 				label(c, tr("In use")).TextColor(p.accent).Width(52)
 			} else {
@@ -181,6 +156,15 @@ func (a *App) latency(c *ui.Context, p *palette, id string) {
 	if b.Clicked() {
 		a.test(id)
 	}
+}
+
+// testAll tests every node.
+func (a *App) testAll() {
+	ids := make([]string, len(a.st.Nodes))
+	for i, n := range a.st.Nodes {
+		ids[i] = n.ID
+	}
+	a.test(ids...)
 }
 
 // test tests the nodes of ids, each through a client of its own: by the
@@ -653,23 +637,10 @@ func qrCode(c *ui.Context, p *palette, s string) ui.Element {
 
 // pageHead is a page's number, title and actions.
 func pageHead(c *ui.Context, p *palette, pg page, actions func()) {
-	w, _ := c.Size()
-	if compact(c) {
-		sz := float32(40)
-		if w > 0 && w < 375 {
-			sz = 35
+	if compact(c) { // its name is in the bar
+		if actions != nil {
+			ui.Row(c).FillWidth().Wrap().Gap(8).AlignItems(ui.Center).Padding(0, 0, 14).Children(actions)
 		}
-		ui.Column(c).Gap(12).Children(func() {
-			ui.Column(c).Gap(6).Children(func() {
-				label(c, "0"+strconv.Itoa(int(pg)+1)+" — "+tr(pages[pg].name)).TextColor(p.muted)
-				display(c, tr(pages[pg].name)+".", sz).NoWrap()
-			})
-			if actions != nil {
-				ui.Row(c).FillWidth().Wrap().Gap(8).AlignItems(ui.Center).Children(actions)
-			}
-		})
-		ui.Box(c).Height(14)
-		hairline(c, p)
 		return
 	}
 	sz := float32(64)

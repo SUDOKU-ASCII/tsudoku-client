@@ -26,17 +26,24 @@ var zhs = map[string]string{
 	"Add a node…":                                       "添加节点…",
 	"the core ended":                                    "核心意外退出",
 
+	// The phone.
+	"Activity":                        "活动",
+	"Tap to connect":                  "点按连接",
+	"Capture all traffic":             "接管全部流量",
+	"More":                            "更多",
+	"Back":                            "返回",
+	"Rule lists and your own":         "规则列表与自定规则",
+	"Traffic by the hour and the day": "按小时与按天的流量",
+
 	// The pages.
 	"Overview":    "概览",
 	"Home":        "概览",
 	"Nodes":       "节点",
 	"Connections": "连接",
-	"Conns":       "连接",
 	"Rules":       "规则",
 	"Logs":        "日志",
 	"Usage":       "用量",
 	"Settings":    "设置",
-	"Prefs":       "设置",
 
 	// Overview.
 	"Status":                 "状态",
