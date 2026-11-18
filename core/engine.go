@@ -35,6 +35,7 @@ import (
 	"github.com/SUDOKU-ASCII/tsudoku-client/ctl"
 	"github.com/SUDOKU-ASCII/tsudoku-client/profile"
 	"github.com/SUDOKU-ASCII/tsudoku-client/sysnet"
+	"github.com/SUDOKU-ASCII/tsudoku-client/vpn"
 )
 
 type engine struct {
@@ -65,8 +66,61 @@ type engine struct {
 		n atomic.Int32
 	}
 
+	sessions struct { // server connections, closed when an in-process core stops
+		mu    sync.Mutex
+		done  bool
+		conns []net.Conn
+	}
+
 	logMu   sync.Mutex         // the client and the API set the level
 	logStop context.CancelFunc // the forwarding of tsudoku's log
+}
+
+// Serve runs a core in the client's own process, for platforms such as
+// Android where the system's VpnService lives in the app.
+func Serve(control, token string) error {
+	c, err := ctl.Dial(control, token)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	var st ctl.Start
+	if err := c.Recv(&st); err != nil {
+		return err
+	}
+	if st.Tests != nil {
+		tests(c, st.Tests)
+		return nil
+	}
+	next := ""
+	defer func() {
+		if next == "" {
+			vpn.StopService()
+		}
+	}()
+	logWant.Store(lInfo)
+	logTo.Store(c)
+	defer logTo.CompareAndSwap(c, nil)
+	e, err := start(&st)
+	if err != nil {
+		c.Send(ctl.Event{Fatal: err.Error()})
+		return err
+	}
+	ready := &ctl.Ready{TUN: e.tunName}
+	if e.tunName != "" {
+		ready.DNS = tunDNS.String()
+	}
+	if e.apiLn != nil {
+		ready.API = e.apiLn.Addr().String()
+	}
+	c.Send(ctl.Event{Ready: ready})
+	go e.report(c)
+	next = e.serve(c)
+	e.stop()
+	if next != "" {
+		go Serve(control, next)
+	}
+	return nil
 }
 
 // Run runs the core for the client at control, which proves itself with
@@ -182,11 +236,26 @@ func start(st *ctl.Start) (e *engine, err error) {
 	cl := proxy.NewClient(server, hc, cfg.Conns)
 	cl.Router, cl.DNS, cl.Track = e.rt, e.dns, proxy.NewTracker()
 	e.cl = cl
+	keep := func(c net.Conn, err error) (net.Conn, error) {
+		if err == nil {
+			e.sessions.mu.Lock()
+			if e.sessions.done {
+				c.Close()
+			} else {
+				e.sessions.conns = append(e.sessions.conns, c)
+			}
+			e.sessions.mu.Unlock()
+		}
+		return c, err
+	}
+	rawDial := cl.Dial
+	cl.Dial = func() (net.Conn, error) { return keep(rawDial()) }
 	switch {
 	case cfg.HTTPHT.Enable:
-		cl.Dial = httphtDial(cfg, h3, func(ctx context.Context, network, _ string) (net.Conn, error) {
+		hd := httphtDial(cfg, h3, func(ctx context.Context, network, _ string) (net.Conn, error) {
 			return e.dns.Dial(ctx, network, server)
 		})
+		cl.Dial = func() (net.Conn, error) { return keep(hd()) }
 	case cfg.UDP == "on":
 		cl.OpenUDP = cl.DialUDP
 	case cfg.UDP == "force":
@@ -256,7 +325,21 @@ func start(st *ctl.Start) (e *engine, err error) {
 		return &http.Client{Transport: &http.Transport{DialContext: dial, ForceAttemptHTTP2: true,
 			TLSHandshakeTimeout: 10 * time.Second, IdleConnTimeout: time.Minute}}
 	}
-	e.rt.Start(transport(e.dns.Dial), transport(cl.DialProxy))
+	directDial := e.dns.Dial
+	if e.phys != nil {
+		directDial = func(ctx context.Context, network, address string) (net.Conn, error) {
+			host, port, err := net.SplitHostPort(address)
+			if err != nil {
+				return nil, err
+			}
+			ips, err := e.dns.Lookup(ctx, host)
+			if err != nil {
+				return nil, err
+			}
+			return e.phys.dialer.DialContext(ctx, network, net.JoinHostPort(ips[0].String(), port))
+		}
+	}
+	e.rt.Start(transport(directDial), transport(cl.DialProxy))
 	if e.ln != nil {
 		go cl.Serve(e.ln)
 	}
@@ -375,6 +458,16 @@ func httphtDial(cfg *profile.Config, h3 bool, dial func(context.Context, string,
 // process.
 func (e *engine) stop() {
 	e.cancel()
+	if e.cl != nil {
+		e.closeConn("*")
+	}
+	e.sessions.mu.Lock()
+	e.sessions.done = true
+	for _, c := range e.sessions.conns {
+		c.Close()
+	}
+	e.sessions.conns = nil
+	e.sessions.mu.Unlock()
 	e.stopTUN()
 	if e.phys != nil {
 		e.phys.close()

@@ -30,7 +30,8 @@ func (a *App) logsPage(c *ui.Context, p *palette) {
 	idx := v.logIdx
 	first := r.seq - uint64(r.n) // the number of the oldest log kept
 
-	ui.Column(c).Fill().Padding(56, 48, 24).Children(func() {
+	pt, px, pb := pagePad(c)
+	ui.Column(c).Fill().Padding(pt, px, pb).Children(func() {
 		pageHead(c, p, pageLogs, func() {
 			v.level, _ = choice(c, p, "level", v.level, tr("All"), tr("Info"), tr("Warnings"), tr("Errors"))
 			ui.Box(c).Width(12)

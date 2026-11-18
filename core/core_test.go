@@ -236,3 +236,60 @@ func TestExternalTells(t *testing.T) {
 		}
 	}
 }
+
+// Serve runs a core in the same process, hands over to a successor on
+// Respawn, and stops cleanly when the client closes.
+func TestServe(t *testing.T) {
+	l, err := ctl.Listen()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+
+	tok := ctl.Token()
+	go Serve(l.Addr(), tok)
+	c, err := l.Accept(tok, time.Now().Add(5*time.Second), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := &ctl.Start{Config: profile.Defaults()}
+	st.Config.Server, st.Config.Rules = "127.0.0.1:1", []string{}
+	_, st.Config.ServerKey = session.GenerateKey()
+	st.Config.PrivateKey, _ = session.GenerateKey()
+	if err := c.Send(st); err != nil {
+		t.Fatal(err)
+	}
+	var ev ctl.Event
+	for ev.Ready == nil {
+		if err := c.Recv(&ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	nextTok := ctl.Token()
+	if err := c.Send(ctl.Command{Respawn: nextTok}); err != nil {
+		t.Fatal(err)
+	}
+	for ev.Handover == nil {
+		if err := c.Recv(&ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c.Close()
+
+	c2, err := l.Accept(nextTok, time.Now().Add(5*time.Second), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.Handover = ev.Handover
+	if err := c2.Send(st); err != nil {
+		t.Fatal(err)
+	}
+	ev = ctl.Event{}
+	for ev.Ready == nil {
+		if err := c2.Recv(&ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c2.Close()
+}

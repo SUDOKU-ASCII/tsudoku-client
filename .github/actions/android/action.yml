@@ -1,0 +1,23 @@
+name: android
+description: Java 17, the Android SDK for API 36, and an NDK, for mygo build -platform android
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-java@v6
+      with:
+        distribution: temurin
+        java-version: "17"
+    - shell: bash
+      run: |
+        if [ -z "${ANDROID_HOME:-}" ]; then
+          echo "::error::ANDROID_HOME is not set on this runner."
+          exit 1
+        fi
+        sdkmanager="$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | tail -1)"
+        yes | "$sdkmanager" --licenses > /dev/null || true
+        pkgs=("platforms;android-36" "build-tools;36.0.0")
+        if [ -z "$(ls -d "$ANDROID_HOME"/ndk/* 2>/dev/null)" ]; then
+          pkgs+=("ndk;28.0.13004108")
+        fi
+        "$sdkmanager" "${pkgs[@]}" > /dev/null

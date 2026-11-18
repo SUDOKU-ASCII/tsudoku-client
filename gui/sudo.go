@@ -12,9 +12,14 @@ import (
 func (a *App) sudoDialog(c *ui.Context, p *palette) {
 	s := &a.v.sudo
 	open := s.open
+	w, _ := c.Size()
+	pw := float32(420)
+	if w > 0 && w-32 < pw {
+		pw = max(w-32, 280)
+	}
 	ui.DialogBase(c, &open, func(backdrop, panel ui.Element) {
 		backdrop.Background(ui.RGBA(10, 10, 9, 0.32))
-		panel.Width(420).Padding(28, 28, 24).Gap(14).Background(p.paper).Border(1, p.rule).Radius(10).
+		panel.Width(pw).Padding(28, 28, 24).Gap(14).Background(p.paper).Border(1, p.rule).Radius(10).
 			Shadow(0, 24, 64, 0, ui.RGBA(0, 0, 0, 0.22))
 		x := panel.Keyframes("shake", shake, ui.KeyframeOptions{Run: uint64(s.shake.UnixNano())})
 		panel.Translate(x, 0)

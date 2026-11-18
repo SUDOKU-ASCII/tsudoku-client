@@ -18,65 +18,84 @@ func (a *App) rulesPage(c *ui.Context, p *palette) {
 	if !v.rulesDirty {
 		v.rules = strings.Join(a.st.Settings.Rules, "\n")
 	}
+	narrow := compact(c)
+	lists := func() {
+		if len(s.lists) == 0 {
+			msg := tr("Connect, and the lists in use show here.")
+			if s.phase == running {
+				msg = tr("Loading the lists…")
+			}
+			slant(ui.Text(c, msg).Font(serif)).FontSize(22).TextColor(p.muted).Padding(32, 0)
+		}
+		for i := range s.lists {
+			listRow(c.Key(i), p, s, &s.lists[i], narrow)
+		}
+	}
+	editor := func() {
+		label(c, tr("Your rules")).TextColor(p.muted)
+		ui.Text(c, tr("For nodes without rules of their own. One a line, a list's URL or a rule; none, the lists of mainland China.")).
+			FontSize(12).LineHeight(1.45).TextColor(p.muted)
+		ta := ui.TextArea(c, &v.rules).Font(mono).FontSize(11.5).Placeholder("+.example.com\n_DOMAIN-SUFFIX,github.com\n!DOMAIN-KEYWORD,telemetry").
+			Label(tr("Your rules"))
+		if narrow {
+			ta.Lines(5, 10)
+		} else {
+			ta.Grow(1)
+		}
+		if ta.Changed() {
+			v.rulesDirty = true
+		}
+		ui.Row(c).Gap(14).Children(func() {
+			for _, k := range [...][2]string{{"", tr("direct")}, {"_", tr("proxy")}, {"!", tr("reject")}} {
+				ui.Row(c).Gap(5).Children(func() {
+					key := k[0]
+					if key == "" {
+						key = "·"
+					}
+					ui.Text(c, key).Font(mono).FontSize(11).TextColor(p.accent)
+					ui.Text(c, k[1]).FontSize(11).TextColor(p.muted)
+				})
+			}
+		})
+		ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
+			if ui.Button(c, tr("Revert")).Disabled(!v.rulesDirty).Clicked() {
+				v.rulesDirty = false
+			}
+			if ui.PrimaryButton(c, tr("Apply")).Disabled(!v.rulesDirty).Clicked() {
+				a.st.Settings.Rules = lines(v.rules)
+				v.rulesDirty = false
+				a.save()
+				a.restart()
+			}
+		})
+	}
+	if narrow {
+		ui.Scroll(c).Fill().Children(func() {
+			ui.Column(c).Padding(20, 20, 24).Children(func() {
+				pageHead(c, p, pageRules, nil)
+				ui.Column(c).Children(lists)
+				ui.Column(c).Padding(24, 0, 0).Gap(14).Children(editor)
+			})
+		})
+		return
+	}
 	ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
 		ui.Column(c).Grow(1).Basis(0).Padding(56, 40, 24, 48).Children(func() {
 			pageHead(c, p, pageRules, nil)
 			ui.Scroll(c).Grow(1).Children(func() {
-				ui.Column(c).Children(func() {
-					if len(s.lists) == 0 {
-						msg := tr("Connect, and the lists in use show here.")
-						if s.phase == running {
-							msg = tr("Loading the lists…")
-						}
-						slant(ui.Text(c, msg).Font(serif)).FontSize(22).TextColor(p.muted).Padding(32, 0)
-					}
-					for i := range s.lists {
-						listRow(c.Key(i), p, s, &s.lists[i])
-					}
-				})
+				ui.Column(c).Children(lists)
 			})
 		})
-		ui.Column(c).Width(320).Padding(56, 32, 24).Gap(14).BorderWidth(0, 0, 0, 1).BorderColor(p.rule).Children(func() {
-			label(c, tr("Your rules")).TextColor(p.muted)
-			ui.Text(c, tr("For nodes without rules of their own. One a line, a list's URL or a rule; none, the lists of mainland China.")).
-				FontSize(12).LineHeight(1.45).TextColor(p.muted)
-			if ui.TextArea(c, &v.rules).Font(mono).FontSize(11.5).Grow(1).Placeholder("+.example.com\n_DOMAIN-SUFFIX,github.com\n!DOMAIN-KEYWORD,telemetry").
-				Label(tr("Your rules")).Changed() {
-				v.rulesDirty = true
-			}
-			ui.Row(c).Gap(14).Children(func() {
-				for _, k := range [...][2]string{{"", tr("direct")}, {"_", tr("proxy")}, {"!", tr("reject")}} {
-					ui.Row(c).Gap(5).Children(func() {
-						key := k[0]
-						if key == "" {
-							key = "·"
-						}
-						ui.Text(c, key).Font(mono).FontSize(11).TextColor(p.accent)
-						ui.Text(c, k[1]).FontSize(11).TextColor(p.muted)
-					})
-				}
-			})
-			ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
-				if ui.Button(c, tr("Revert")).Disabled(!v.rulesDirty).Clicked() {
-					v.rulesDirty = false
-				}
-				if ui.PrimaryButton(c, tr("Apply")).Disabled(!v.rulesDirty).Clicked() {
-					a.st.Settings.Rules = lines(v.rules)
-					v.rulesDirty = false
-					a.save()
-					a.restart()
-				}
-			})
-		})
+		ui.Column(c).Width(320).Padding(56, 32, 24).Gap(14).BorderWidth(0, 0, 0, 1).BorderColor(p.rule).Children(editor)
 	})
 }
 
-func listRow(c *ui.Context, p *palette, s *session, l *ctl.List) {
+func listRow(c *ui.Context, p *palette, s *session, l *ctl.List, narrow bool) {
 	row := ui.Row(c).Padding(14, 4).Gap(16).BorderWidth(0, 0, 1, 0).BorderColor(p.rule)
 	if !l.Heeded {
 		row.Opacity(0.45)
 	}
-	hot := row.Hovered()
+	hot := row.Hovered() || narrow
 	row.Children(func() {
 		ui.Column(c).Grow(1).Shrink(1).Gap(4).Children(func() {
 			ui.Text(c, l.Name).FontSize(13).FontWeight(500).SingleLine()

@@ -23,9 +23,16 @@ func (a *App) connsPage(c *ui.Context, p *palette) {
 	}
 	a.v.connIdx = idx
 
-	ui.Column(c).Fill().Padding(56, 48, 24).Children(func() {
+	pt, px, pb := pagePad(c)
+	narrow := compact(c)
+	ui.Column(c).Fill().Padding(pt, px, pb).Children(func() {
 		pageHead(c, p, pageConns, func() {
-			ui.SearchField(c, &a.v.query).Placeholder(tr("Host, IP or rule")).Width(220)
+			sf := ui.SearchField(c, &a.v.query).Placeholder(tr("Host, IP or rule"))
+			if narrow {
+				sf.Grow(1).MinWidth(160)
+			} else {
+				sf.Width(220)
+			}
 			if ui.Button(c, tr("Close all")).Disabled(len(s.conns) == 0).Clicked() {
 				s.send(ctl.Command{Close: "*"})
 			}
@@ -36,17 +43,19 @@ func (a *App) connsPage(c *ui.Context, p *palette) {
 				n += " / " + strconv.Itoa(len(s.conns))
 			}
 			label(c, n+" "+tr("open")).TextColor(p.muted).Grow(1)
-			label(c, tr("Route")).TextColor(p.muted).Width(72)
-			label(c, tr("Time")).TextColor(p.muted).Width(56).TextAlign(ui.End)
-			label(c, "↓").TextColor(p.muted).Width(72).TextAlign(ui.End)
-			label(c, "↑").TextColor(p.muted).Width(72).TextAlign(ui.End)
-			ui.Box(c).Width(30)
+			if !narrow {
+				label(c, tr("Route")).TextColor(p.muted).Width(72)
+				label(c, tr("Time")).TextColor(p.muted).Width(56).TextAlign(ui.End)
+				label(c, "↓").TextColor(p.muted).Width(72).TextAlign(ui.End)
+				label(c, "↑").TextColor(p.muted).Width(72).TextAlign(ui.End)
+				ui.Box(c).Width(30)
+			}
 		})
 		a.v.conns.Key = func(i int) any { return s.conns[idx[i]].ID }
 		a.v.conns.KeepOffset = true
 		now := time.Now()
 		ui.List(c, &a.v.conns, len(idx), func(i int) {
-			connRow(c, p, s, &s.conns[idx[i]], now)
+			connRow(c, p, s, &s.conns[idx[i]], now, narrow)
 		}).Grow(1).Children(func() {
 			if len(idx) == 0 {
 				empty(c, p, emptyConns(s.phase, q != ""))
@@ -70,7 +79,32 @@ func matches(cn *ctl.Connection, q string) bool {
 		strings.Contains(strings.ToLower(cn.Rule), q) || strings.Contains(cn.Route, q)
 }
 
-func connRow(c *ui.Context, p *palette, s *session, cn *ctl.Connection, now time.Time) {
+func connRow(c *ui.Context, p *palette, s *session, cn *ctl.Connection, now time.Time, narrow bool) {
+	if narrow {
+		ui.Row(c).Height(58).Padding(0, 4).Gap(10).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(p.faint).Children(func() {
+			ui.Column(c).Grow(1).Shrink(1).Gap(4).Children(func() {
+				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+					host := cn.Host
+					if host == "" {
+						host = cn.IP
+					}
+					ui.Text(c, host+":"+strconv.Itoa(int(cn.Port))).FontSize(13).FontWeight(500).SingleLine().Grow(1).Shrink(1)
+					routeChip(c, p, cn.Route)
+				})
+				dn, du := size(cn.Down)
+				un, uu := size(cn.Up)
+				meta := cn.Network + " · ↓" + dn + du + " ↑" + un + uu + " · " + clock(now.Sub(cn.Start))
+				if cn.Rule != "" {
+					meta += " · " + cn.Rule
+				}
+				ui.Text(c, meta).Font(mono).FontSize(10).TextColor(p.muted).SingleLine()
+			})
+			if iconButton(c, p, "x", tr("Close")) {
+				s.send(ctl.Command{Close: cn.ID})
+			}
+		})
+		return
+	}
 	row := ui.Row(c).Height(52).Padding(0, 4).Gap(16).BorderWidth(0, 0, 1, 0).BorderColor(p.faint)
 	hot := row.Hovered()
 	row.Background(row.AnimateColor("bg", p.ink.Alpha(0.03*b2f(hot)), ui.Snappy))

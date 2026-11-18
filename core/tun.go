@@ -15,7 +15,6 @@ import (
 	"github.com/sagernet/sing-tun"
 	"github.com/sagernet/sing/common/buf"
 	"github.com/sagernet/sing/common/bufio"
-	"github.com/sagernet/sing/common/control"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
 	"go4.org/netipx"
@@ -29,15 +28,13 @@ import (
 // whose address is excluded from the routes.
 func (e *engine) startTUN(server netip.Addr, lan []netip.Addr) error {
 	opts := tun.Options{
-		Name:             tun.CalculateInterfaceName(""),
-		Inet4Address:     []netip.Prefix{tunNet4},
-		Inet6Address:     []netip.Prefix{tunNet6},
-		MTU:              65535,
-		AutoRoute:        true,
-		StrictRoute:      runtime.GOOS != "darwin", // on macOS, the client points DNS at us
-		InterfaceFinder:  e.phys.finder,
-		InterfaceMonitor: e.phys.ifMon,
-		Logger:           singLog{},
+		Name:         tun.CalculateInterfaceName(""),
+		Inet4Address: []netip.Prefix{tunNet4},
+		Inet6Address: []netip.Prefix{tunNet6},
+		MTU:          65535,
+		AutoRoute:    true,
+		StrictRoute:  runtime.GOOS != "darwin", // on macOS, the client points DNS at us
+		Logger:       singLog{},
 		// The utun's pending packets are bounded by its socket's buffer.
 		EXP_MultiPendingPackets: runtime.GOOS == "darwin",
 	}
@@ -61,6 +58,9 @@ func (e *engine) startTUN(server netip.Addr, lan []netip.Addr) error {
 		} else if ip.IsValid() {
 			opts.Inet6RouteExcludeAddress = append(opts.Inet6RouteExcludeAddress, netip.PrefixFrom(ip, 128))
 		}
+	}
+	if err := e.phys.prepareTUN(&opts, e.cfg.Server); err != nil {
+		return err
 	}
 	e.ds = newDNSServer(e.fake, e.phys, e.cfg.DNS, lan)
 	e.ds.far = e.far
@@ -92,7 +92,7 @@ func (e *engine) startTUN(server netip.Addr, lan []netip.Addr) error {
 	}
 	e.tunName = opts.Name
 	// A new network has new local servers, and maybe other answers.
-	e.phys.ifMon.RegisterCallback(func(*control.Interface, int) {
+	e.phys.onChange(func() {
 		e.dns.Flush()
 		if l := localServers(e.phys.ifName()); len(l) > 0 {
 			e.ds.lan.Store(&l)

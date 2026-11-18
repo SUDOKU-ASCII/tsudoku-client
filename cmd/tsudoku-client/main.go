@@ -1,4 +1,4 @@
-// Command tsudoku-client is the desktop client of tsudoku.
+// Command tsudoku-client is the client of tsudoku.
 package main
 
 import (

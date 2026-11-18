@@ -1,12 +1,17 @@
 name: ci
 
-# The tests on each desktop platform. TSUDOKU_TOKEN is a secret that reads
-# the private SUDOKU-ASCII/tsudoku: a fine-grained token, its contents read
-# only.
+# The tests on each desktop platform, and an Android build check.
+# TSUDOKU_TOKEN is a secret that reads the private SUDOKU-ASCII/tsudoku: a
+# fine-grained token, its contents read only.
 on:
   push:
   pull_request:
-  workflow_call: # by release, before it builds
+  workflow_call: # by release before it builds, and by deps before it commits
+    inputs:
+      deps:
+        description: artifact holding the go.mod and go.sum to test
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -25,6 +30,10 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+      - if: inputs.deps != ''
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ inputs.deps }}
       - uses: ./.github/actions/go
         with:
           token: ${{ secrets.TSUDOKU_TOKEN }}
@@ -34,3 +43,18 @@ jobs:
           go tool mygo vet
       - run: go vet ./...
       - run: go test -race ./...
+
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - if: inputs.deps != ''
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ inputs.deps }}
+      - uses: ./.github/actions/go
+        with:
+          token: ${{ secrets.TSUDOKU_TOKEN }}
+      - uses: ./.github/actions/android
+      - run: make app PLATFORMS=android/arm64

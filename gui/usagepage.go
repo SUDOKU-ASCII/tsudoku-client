@@ -35,38 +35,62 @@ func (a *App) usagePage(c *ui.Context, p *palette) {
 		}
 	}
 
-	ui.Column(c).Fill().Padding(56, 48, 24).Children(func() {
+	pt, upx, pb := pagePad(c)
+	narrow := compact(c)
+	ui.Column(c).Fill().Padding(pt, upx, pb).Children(func() {
 		pageHead(c, p, pageUsage, func() {
 			if u, ok := choice(c, p, "span", v.usage, tr("24 hours"), tr("30 days")); ok {
 				v.usage = u
 			}
 		})
-		ui.Row(c).Padding(16, 0).Dividers(1, p.rule).BorderWidth(0, 0, 1, 0).BorderColor(p.rule).Children(func() {
-			cell := func(name, n, u string) {
-				ui.Column(c).Grow(1).Basis(0).Gap(10).PaddingX(20).Children(func() {
+		dn, du := size(down)
+		un, uu := size(up)
+		an, au := size((up + down) / uint64(len(bars)))
+		per := tr("An hour")
+		if v.usage == 1 {
+			per = tr("A day")
+		}
+		when := "—"
+		if peak > 0 {
+			when = a.barTime(at(busiest))
+		}
+		if narrow {
+			cell := func(name, n, u string, pad float32) {
+				ui.Column(c).Grow(1).Basis(0).Gap(6).Padding(12, 0, 12, pad).Children(func() {
 					label(c, name).TextColor(p.muted)
-					ui.Row(c).Gap(5).AlignItems(ui.Baseline).Children(func() {
-						figure(c, n, 26).ContentTransition(ui.ContentTransition{Numeric: true})
-						ui.Text(c, u).Font(mono).FontSize(11).TextColor(p.muted)
+					ui.Row(c).Gap(4).AlignItems(ui.Baseline).Children(func() {
+						figure(c, n, 22).ContentTransition(ui.ContentTransition{Numeric: true})
+						ui.Text(c, u).Font(mono).FontSize(10).TextColor(p.muted)
 					})
 				})
 			}
-			n, u := size(down)
-			cell(tr("Downloaded"), n, u)
-			n, u = size(up)
-			cell(tr("Uploaded"), n, u)
-			n, u = size((up + down) / uint64(len(bars)))
-			per := tr("An hour")
-			if v.usage == 1 {
-				per = tr("A day")
-			}
-			cell(per, n, u)
-			when := "—"
-			if peak > 0 {
-				when = a.barTime(at(busiest))
-			}
-			cell(tr("Busiest"), when, "")
-		})
+			ui.Column(c).BorderWidth(0, 0, 1, 0).BorderColor(p.rule).Children(func() {
+				ui.Row(c).Dividers(1, p.rule).BorderWidth(0, 0, 1, 0).BorderColor(p.rule).Children(func() {
+					cell(tr("Downloaded"), dn, du, 0)
+					cell(tr("Uploaded"), un, uu, 16)
+				})
+				ui.Row(c).Dividers(1, p.rule).Children(func() {
+					cell(per, an, au, 0)
+					cell(tr("Busiest"), when, "", 16)
+				})
+			})
+		} else {
+			ui.Row(c).Padding(16, 0).Dividers(1, p.rule).BorderWidth(0, 0, 1, 0).BorderColor(p.rule).Children(func() {
+				cell := func(name, n, u string) {
+					ui.Column(c).Grow(1).Basis(0).Gap(10).PaddingX(20).Children(func() {
+						label(c, name).TextColor(p.muted)
+						ui.Row(c).Gap(5).AlignItems(ui.Baseline).Children(func() {
+							figure(c, n, 26).ContentTransition(ui.ContentTransition{Numeric: true})
+							ui.Text(c, u).Font(mono).FontSize(11).TextColor(p.muted)
+						})
+					})
+				}
+				cell(tr("Downloaded"), dn, du)
+				cell(tr("Uploaded"), un, uu)
+				cell(per, an, au)
+				cell(tr("Busiest"), when, "")
+			})
+		}
 		box := ui.Box(c.Key(v.usage)).Grow(1).MinHeight(160).Margin(24, 0, 0, 0)
 		rise := box.Keyframes("rise", riseFrames, ui.KeyframeOptions{})
 		px, _, over := box.PointerPosition()

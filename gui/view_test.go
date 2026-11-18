@@ -225,3 +225,37 @@ func TestReduceMotion(t *testing.T) {
 		}
 	}
 }
+
+func TestPhone(t *testing.T) {
+	render := func(name string, view func(*ui.Context), dark bool, bottom float32) {
+		tt := ui.NewTesterWith(view, 390, 844, ui.TesterOptions{Dark: dark})
+		tt.SetScale(2)
+		tt.SetInsets(44, 0, bottom, 0)
+		tt.Frame()
+		tt.Advance(time.Second)
+		tt.Frame()
+		if dir := os.Getenv("SNAP"); dir != "" && name != "" {
+			f, err := os.Create(dir + "/" + name + ".png")
+			if err != nil {
+				t.Fatal(err)
+			}
+			png.Encode(f, tt.Image())
+			f.Close()
+		}
+	}
+	for _, pg := range []page{pageOverview, pageNodes, pageConns, pageRules, pageLogs, pageUsage, pageSettings} {
+		a := fakeApp(running)
+		a.path = "/data/user/0/io.github.sudoku-ascii.tsudoku/files/tsudoku/desktop.json"
+		a.v.page, a.v.lanIP = pg, "192.168.1.24"
+		a.st.Settings.LAN, a.st.Settings.TUN = true, true
+		render("phone-"+pages[pg].name, a.view, false, 24)
+	}
+	a := fakeApp(running)
+	render("phone-overview-dark", a.view, true, 24)
+	a.v.page = pageNodes
+	a.v.edit = newEditor(&a.st.Nodes[0])
+	render("phone-nodes-edit", a.view, false, 24)
+	render("phone-nodes-keyboard", a.view, false, 300)
+	a.v.edit, a.v.qr = nil, a.st.Nodes[0].ID
+	render("phone-nodes-share", a.view, false, 24)
+}

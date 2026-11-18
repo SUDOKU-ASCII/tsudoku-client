@@ -6,12 +6,21 @@
   "license": "GPL-3.0-only",
   "main": "./cmd/tsudoku-client",
   "out": "build",
+  "urlSchemes": ["tsudoku"],
+  "resourcesExclude": ["icon.svg", "icon-foreground.png"],
   "macos": { "minimumSystemVersion": "12.0" },
   "linux": {
     "maintainer": "saba <tameemtakouan@hotmail.com>",
-    "comment": "The desktop client of tsudoku",
+    "comment": "The client of tsudoku",
     "categories": ["Network"],
     "webview": false,
     "depends": ["libayatana-appindicator3-1"]
+  },
+  "android": {
+    "adaptiveIcon": {
+      "foreground": "resources/icon-foreground.png",
+      "background": "#F4F2EC"
+    },
+    "splash": "#F4F2EC"
   }
 }

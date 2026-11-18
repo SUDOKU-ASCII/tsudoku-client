@@ -3,7 +3,8 @@ name: release
 # On a tag v*, as mygo.json's version: if the tests pass, build the apps of
 # each platform, on runners of their own, into a draft release with their
 # SHA-256 sums, which is published by hand; a pre-release if the tag has a
-# suffix, as v0.2.0-rc1. The apps are not signed: macOS's ad hoc.
+# suffix, as v0.2.0-rc1. Desktop apps are not signed (macOS's ad hoc); the
+# Android APK is signed with ANDROID_KEYSTORE if set, else the debug key.
 on:
   push:
     tags: ["v*"]
@@ -46,6 +47,7 @@ jobs:
           - { name: macOS, os: macos-latest, platforms: darwin/universal }
           - { name: Windows, os: ubuntu-latest, platforms: windows/amd64 windows/arm64 }
           - { name: Linux, os: ubuntu-latest, platforms: linux/amd64 linux/arm64 }
+          - { name: Android, os: ubuntu-latest, platforms: android }
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/go
@@ -53,12 +55,28 @@ jobs:
           token: ${{ secrets.TSUDOKU_TOKEN }}
       - if: matrix.name == 'Windows'
         run: sudo apt-get update && sudo apt-get install -y nsis
-      - run: make app PLATFORMS="${{ matrix.platforms }}"
+      - if: matrix.name == 'Android'
+        uses: ./.github/actions/android
+      - if: matrix.name == 'Android'
+        env:
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE" ]; then
+            echo "$ANDROID_KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.jks"
+            jq --arg ks "$RUNNER_TEMP/release.jks" --arg al "$ANDROID_KEY_ALIAS" \
+              '.android.keystore = $ks | .android.keyAlias = $al' mygo.json > mygo.json.tmp
+            mv mygo.json.tmp mygo.json
+          fi
+      - env:
+          MYGO_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          MYGO_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: make app PLATFORMS="${{ matrix.platforms }}"
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
           shopt -s nullglob
-          files=(build/*/*.dmg build/*/*-setup-*.exe build/*/*.deb build/*/*.rpm build/*/*.tar.gz)
+          files=(build/*/*.dmg build/*/*-setup-*.exe build/*/*.deb build/*/*.rpm build/*/*.tar.gz build/*/*.apk)
           test ${#files[@]} -gt 0
           gh release upload "$GITHUB_REF_NAME" "${files[@]}" --clobber
 

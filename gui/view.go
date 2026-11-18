@@ -58,6 +58,13 @@ type view struct {
 
 const railWidth = 212
 
+// compact reports whether the window is narrow, as on a phone, where the
+// rail moves to a bar at the foot and pages stack into one column.
+func compact(c *ui.Context) bool {
+	w, _ := c.Size()
+	return w > 0 && w < 720
+}
+
 func (a *App) view(c *ui.Context) {
 	p := look(c)
 	for _, m := range a.toasts {
@@ -66,32 +73,111 @@ func (a *App) view(c *ui.Context) {
 	a.toasts = a.toasts[:0]
 	c.Root().Background(p.paper)
 
+	if compact(c) {
+		ui.Column(c).Fill().AlignItems(ui.Stretch).Children(func() {
+			a.masthead(c, p)
+			ui.Box(c).Grow(1).Clip().Children(func() {
+				ui.Column(c.Key(a.v.page)).Absolute().Fill().Transition(pageMotion).Children(func() {
+					a.pageView(c, p)
+				})
+			})
+			a.bottomNav(c, p)
+		})
+		a.sudoDialog(c, p)
+		return
+	}
+
 	ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
 		a.rail(c, p)
 		ui.Box(c).Grow(1).Clip().Children(func() {
 			bar := c.TitleBar()
 			ui.Box(c).Absolute().Top(0).Left(0).Right(0).Height(max(bar.Height, 40)).DragWindow().ZIndex(1)
 			ui.Column(c.Key(a.v.page)).Absolute().Fill().Transition(pageMotion).Children(func() {
-				switch a.v.page {
-				case pageOverview:
-					a.overview(c, p)
-				case pageNodes:
-					a.nodes(c, p)
-				case pageConns:
-					a.connsPage(c, p)
-				case pageRules:
-					a.rulesPage(c, p)
-				case pageLogs:
-					a.logsPage(c, p)
-				case pageUsage:
-					a.usagePage(c, p)
-				case pageSettings:
-					a.settingsPage(c, p)
-				}
+				a.pageView(c, p)
 			})
 		})
 	})
 	a.sudoDialog(c, p)
+}
+
+func (a *App) pageView(c *ui.Context, p *palette) {
+	switch a.v.page {
+	case pageOverview:
+		a.overview(c, p)
+	case pageNodes:
+		a.nodes(c, p)
+	case pageConns:
+		a.connsPage(c, p)
+	case pageRules:
+		a.rulesPage(c, p)
+	case pageLogs:
+		a.logsPage(c, p)
+	case pageUsage:
+		a.usagePage(c, p)
+	case pageSettings:
+		a.settingsPage(c, p)
+	}
+}
+
+// masthead is the header on a phone: the wordmark and the session's state.
+func (a *App) masthead(c *ui.Context, p *palette) {
+	s := a.ses
+	ui.Row(c).Height(48).Padding(0, 20).Gap(8).AlignItems(ui.Center).
+		BorderWidth(0, 0, 1, 0).BorderColor(p.rule).Children(func() {
+		ui.Row(c).Gap(6).AlignItems(ui.Baseline).Children(func() {
+			display(c, "tsudoku", 24).LetterSpacing(-0.5)
+			ui.Box(c).Size(6, 6).Background(p.accent)
+		})
+		ui.Spacer(c)
+		dot := ui.Box(c).Size(6, 6).Radius(3)
+		col := p.muted
+		switch s.phase {
+		case running:
+			col = p.accent
+		case starting:
+			col = p.accent.Alpha(0.3 + 0.7*dot.Loop("pulse", 1200*time.Millisecond, ui.Bounce(ui.EaseInOut)))
+		}
+		dot.Background(col)
+		label(c, tr(phaseName[s.phase])).TextColor(p.ink)
+		if n := a.st.Node(a.st.Current); n != nil {
+			ui.Box(c).Size(3, 3).Radius(1.5).Background(p.muted.Alpha(0.6))
+			ui.Text(c, n.Name).FontSize(12).TextColor(p.muted).SingleLine().MaxWidth(120)
+		}
+	})
+}
+
+// bottomNav is the bar of pages at the foot of a phone's screen, hidden
+// while the keyboard is up.
+func (a *App) bottomNav(c *ui.Context, p *palette) {
+	_, _, bottom, _ := c.SafeArea()
+	if bottom > 120 {
+		return
+	}
+	ui.Row(c).FillWidth().Padding(0, 4, bottom, 4).Margin(0, 0, -bottom, 0).
+		Background(p.paper).BorderWidth(1, 0, 0, 0).BorderColor(p.rule).Role(ui.RoleTabList).Children(func() {
+		for i, pg := range pages {
+			on := a.v.page == page(i)
+			it := ui.Column(c.Key(i)).Grow(1).Basis(0).Height(54).AlignItems(ui.Center).Justify(ui.Center).Gap(4).
+				Cursor(ui.CursorPointer).Focusable().Role(ui.RoleTab).Label(tr(pg.name)).Checked(on)
+			ink := p.muted
+			if on || it.Hovered() || it.Pressed() {
+				ink = p.ink
+			}
+			ink = it.AnimateColor("ink", ink, ui.Snappy)
+			mark := it.AnimateTo("mark", b2f(on), ui.Snappy)
+			it.Children(func() {
+				if on {
+					ui.Box(c.Key("mark")).Absolute().Top(0).Left(10).Right(10).Height(2).Background(p.accent).
+						Transition(ui.ElementTransition{Animation: &ui.Snappy, Match: marker{"nav"}})
+				}
+				ui.Icon(c, icon[pg.icon]).FontSize(17).TextColor(ink)
+				ui.Text(c, fmt.Sprintf("%02d", i+1)).Font(mono).FontSize(9).TextColor(ink).Opacity(0.55 + 0.45*mark)
+			})
+			if it.Clicked() {
+				a.goTo(page(i))
+			}
+		}
+	})
 }
 
 var pageMotion = ui.ElementTransition{

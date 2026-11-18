@@ -21,8 +21,16 @@ import (
 // with the accent, its actions showing as the pointer passes. A node opens
 // in a sheet from the right; a link pasted adds nodes at once.
 
+func pagePad(c *ui.Context) (top, x, bottom float32) {
+	if compact(c) {
+		return 20, 20, 16
+	}
+	return 56, 48, 24
+}
+
 func (a *App) nodes(c *ui.Context, p *palette) {
-	ui.Column(c).Fill().Padding(56, 48, 24).Children(func() {
+	pt, px, pb := pagePad(c)
+	ui.Column(c).Fill().Padding(pt, px, pb).Children(func() {
 		if a.v.edit == nil && a.v.qr == "" {
 			c.OnWindowShortcut(ui.Cmd, ui.KeyV, func() { a.paste(mygo.Clipboard.ReadText()) })
 		}
@@ -64,24 +72,34 @@ func (a *App) nodeRow(c *ui.Context, p *palette, i int) {
 	n := &a.st.Nodes[i]
 	c = c.Key(n.ID)
 	on := n.ID == a.st.Current
-	row := ui.Row(c).Height(68).Padding(0, 4).Gap(20).BorderWidth(0, 0, 1, 0).BorderColor(p.rule).
+	narrow := compact(c)
+	gap := float32(20)
+	if narrow {
+		gap = 10
+	}
+	row := ui.Row(c).Height(68).Padding(0, 4).Gap(gap).BorderWidth(0, 0, 1, 0).BorderColor(p.rule).
 		Cursor(ui.CursorPointer).Focusable().Label(n.Name).
 		Transition(ui.ElementTransition{Animation: &ui.Smooth, Enter: &ui.Motion{Y: 8, Opacity: 0}, Exit: &ui.Motion{Collapse: true, Opacity: 0}})
 	hot := row.Hovered() || row.FocusWithin()
 	row.Background(row.AnimateColor("bg", p.ink.Alpha(0.035*b2f(hot)), ui.Snappy))
 	row.Children(func() {
 		ui.Box(c).Size(7, 7).Background(p.accent).Opacity(row.AnimateTo("on", b2f(on), ui.Snappy))
-		ui.Text(c, strconv.Itoa(i+1)).Font(mono).FontSize(10).TextColor(p.muted).Width(18)
+		if !narrow {
+			ui.Text(c, strconv.Itoa(i+1)).Font(mono).FontSize(10).TextColor(p.muted).Width(18)
+		}
 		ui.Column(c).Grow(1).Shrink(1).Gap(4).Children(func() {
 			ui.Text(c, n.Name).FontSize(15).FontWeight(500).SingleLine()
 			ui.Text(c, n.Config.Server).Font(mono).FontSize(11).TextColor(p.muted).SingleLine()
 		})
-		for _, t := range traits(&n.Config) {
-			ui.Text(c, t).Font(mono).FontSize(10).LetterSpacing(0.4).TextColor(p.muted).
-				Padding(3, 7).Border(1, p.rule).Radius(3).NoWrap()
+		if !narrow {
+			for _, t := range traits(&n.Config) {
+				ui.Text(c, t).Font(mono).FontSize(10).LetterSpacing(0.4).TextColor(p.muted).
+					Padding(3, 7).Border(1, p.rule).Radius(3).NoWrap()
+			}
 		}
 		a.latency(c, p, n.ID)
-		ui.Row(c).Gap(2).Opacity(row.AnimateTo("tools", b2f(hot), ui.Snappy)).Children(func() {
+		showTools := hot || narrow
+		ui.Row(c).Gap(2).Opacity(row.AnimateTo("tools", b2f(showTools), ui.Snappy)).Children(func() {
 			if iconButton(c, p, "qr-code", tr("Share")) {
 				a.v.qr = n.ID
 			}
@@ -89,10 +107,12 @@ func (a *App) nodeRow(c *ui.Context, p *palette, i int) {
 				a.v.edit = newEditor(n)
 			}
 		})
-		if on {
-			label(c, tr("In use")).TextColor(p.accent).Width(52)
-		} else {
-			ui.Box(c).Width(52)
+		if !narrow {
+			if on {
+				label(c, tr("In use")).TextColor(p.accent).Width(52)
+			} else {
+				ui.Box(c).Width(52)
+			}
 		}
 	})
 	if row.Clicked() {
@@ -391,14 +411,24 @@ func (a *App) remove(id string) {
 func (a *App) sheet(c *ui.Context, p *palette) {
 	e := a.v.edit
 	open := e != nil
+	narrow := compact(c)
 	ui.DialogBase(c, &open, func(backdrop, panel ui.Element) {
 		backdrop.Background(ui.RGBA(10, 10, 9, 0.24)).AlignItems(ui.End).Justify(ui.Start)
-		panel.Width(480).FillHeight().Background(p.paper).BorderWidth(0, 0, 0, 1).BorderColor(p.rule).
-			Shadow(-12, 0, 48, 0, ui.RGBA(0, 0, 0, 0.14)).
-			Transition(ui.ElementTransition{Animation: &ui.Smooth, Enter: &ui.Motion{X: 48, Opacity: 0}, Exit: &ui.Motion{X: 48, Opacity: 0}})
+		if narrow {
+			panel.FillWidth().FillHeight().Background(p.paper)
+		} else {
+			panel.Width(480).FillHeight().Background(p.paper).BorderWidth(0, 0, 0, 1).BorderColor(p.rule).
+				Shadow(-12, 0, 48, 0, ui.RGBA(0, 0, 0, 0.14))
+		}
+		panel.Transition(ui.ElementTransition{Animation: &ui.Smooth, Enter: &ui.Motion{X: 48, Opacity: 0}, Exit: &ui.Motion{X: 48, Opacity: 0}})
 		bar := c.TitleBar()
-		ui.Row(c).Padding(max(bar.Height, 28)+8, 32, 20).AlignItems(ui.End).Children(func() {
-			ui.Column(c).Grow(1).Gap(10).Children(func() {
+		px, topPad := float32(32), max(bar.Height, 28)+8
+		if narrow {
+			top, _, _, _ := c.SafeArea()
+			px, topPad = 20, top+16
+		}
+		ui.Row(c).Padding(topPad, px, 20).AlignItems(ui.End).Children(func() {
+			ui.Column(c).Grow(1).Shrink(1).Gap(10).Children(func() {
 				head := tr("Edit node")
 				if e.id == "" {
 					head = tr("New node")
@@ -416,7 +446,7 @@ func (a *App) sheet(c *ui.Context, p *palette) {
 		})
 		hairline(c, p)
 		ui.Scroll(c).Grow(1).Children(func() {
-			ui.Column(c).Padding(24, 32, 32).Gap(18).Children(func() {
+			ui.Column(c).Padding(24, px, 32).Gap(18).Children(func() {
 				section(c, p, "01", tr("Server"))
 				field(c, p, tr("Name"), &e.name).Placeholder(tr("Tokyo"))
 				field(c, p, tr("Server"), &e.server).Font(mono).Placeholder("example.com:443")
@@ -439,7 +469,7 @@ func (a *App) sheet(c *ui.Context, p *palette) {
 				})
 
 				section(c, p, "02", tr("Transport"))
-				ui.Row(c).Gap(32).Children(func() {
+				ui.Row(c).Wrap().Gap(24).Children(func() {
 					ui.Column(c).Gap(8).Shrink(0).Children(func() {
 						label(c, "UDP").TextColor(p.muted)
 						e.udp, _ = choice(c, p, "udp", e.udp, tr("Off"), tr("On"), tr("Force"))
@@ -455,7 +485,7 @@ func (a *App) sheet(c *ui.Context, p *palette) {
 				})
 				ui.Row(c).Gap(12).Children(func() {
 					ui.Switch(c, &e.httpht).Label("HTTPHT")
-					ui.Column(c).Gap(2).Children(func() {
+					ui.Column(c).Grow(1).Shrink(1).Gap(2).Children(func() {
 						ui.Text(c, tr("Connect over HTTP")).FontSize(13).FontWeight(500)
 						ui.Text(c, tr("For networks that pass only the web.")).FontSize(12).TextColor(p.muted)
 					})
@@ -473,7 +503,8 @@ func (a *App) sheet(c *ui.Context, p *palette) {
 			})
 		})
 		hairline(c, p)
-		ui.Column(c).Padding(16, 32, 20).Gap(10).Children(func() {
+		_, _, bot, _ := c.SafeArea()
+		ui.Column(c).Padding(16, px, max(20, bot+12)).Gap(10).Children(func() {
 			if e.err != "" {
 				ui.Text(c, e.err).FontSize(12).TextColor(p.danger)
 			}
@@ -511,9 +542,14 @@ func (a *App) sheet(c *ui.Context, p *palette) {
 func (a *App) share(c *ui.Context, p *palette) {
 	n := a.st.Node(a.v.qr)
 	open := n != nil
+	w, _ := c.Size()
+	pw := float32(380)
+	if w > 0 && w-32 < pw {
+		pw = max(w-32, 260)
+	}
 	ui.DialogBase(c, &open, func(backdrop, panel ui.Element) {
 		backdrop.Background(ui.RGBA(10, 10, 9, 0.32))
-		panel.Width(380).Padding(28).Gap(16).Background(p.paper).Border(1, p.rule).Radius(10).
+		panel.Width(pw).Padding(28).Gap(16).Background(p.paper).Border(1, p.rule).Radius(10).
 			Shadow(0, 24, 64, 0, ui.RGBA(0, 0, 0, 0.22)).
 			Transition(ui.ElementTransition{Animation: &ui.Snappy, Enter: &ui.Motion{Scale: 0.96, Opacity: 0}, Exit: &ui.Motion{Scale: 0.98, Opacity: 0}})
 		link := n.Config.Link(n.Name)
@@ -568,6 +604,20 @@ func qrCode(c *ui.Context, p *palette, s string) ui.Element {
 
 // pageHead is a page's number, title and actions.
 func pageHead(c *ui.Context, p *palette, pg page, actions func()) {
+	if compact(c) {
+		ui.Column(c).Gap(12).Children(func() {
+			ui.Column(c).Gap(6).Children(func() {
+				label(c, "0"+strconv.Itoa(int(pg)+1)+" — "+tr(pages[pg].name)).TextColor(p.muted)
+				display(c, tr(pages[pg].name)+".", 40).NoWrap()
+			})
+			if actions != nil {
+				ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).Children(actions)
+			}
+		})
+		ui.Box(c).Height(14)
+		hairline(c, p)
+		return
+	}
 	ui.Row(c).AlignItems(ui.End).Gap(10).Children(func() {
 		ui.Column(c).Grow(1).Gap(14).Children(func() {
 			label(c, "0"+strconv.Itoa(int(pg)+1)+" — "+tr(pages[pg].name)).TextColor(p.muted)

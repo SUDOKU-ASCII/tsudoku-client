@@ -1,6 +1,7 @@
 package gui
 
 import (
+	"runtime"
 	"strconv"
 	"time"
 
@@ -16,6 +17,38 @@ const probeURL = "https://www.gstatic.com/generate_204"
 
 func (a *App) overview(c *ui.Context, p *palette) {
 	s := a.ses
+	if compact(c) {
+		ui.Scroll(c).Fill().Children(func() {
+			ui.Column(c).Padding(20, 20, 24).Children(func() {
+				ui.Row(c).AlignItems(ui.Center).Gap(12).Children(func() {
+					ui.Column(c).Grow(1).Shrink(1).Gap(8).Children(func() {
+						label(c, "01 — "+tr("Status")).TextColor(p.muted)
+						a.headlineSize(c, p, 46)
+					})
+					if bigSwitch(c, p, s.phase) {
+						a.toggle()
+					}
+				})
+				ui.Box(c).Height(10)
+				a.subline(c, p)
+				ui.Box(c).Height(16)
+				hairline(c, p)
+				a.controls(c, p)
+				ui.Box(c).Height(14)
+				hairline(c, p)
+				ui.Box(c).Padding(16, 0).MinHeight(180).Children(func() {
+					a.traffic(c, p)
+				})
+				hairline(c, p)
+				a.stats(c, p)
+				hairline(c, p)
+				ui.Row(c).Padding(16, 0, 0).Justify(ui.Center).Children(func() {
+					a.grid(c, p)
+				})
+			})
+		})
+		return
+	}
 	ui.Column(c).Fill().Padding(56, 48, 24).Children(func() {
 		ui.Row(c).AlignItems(ui.End).Gap(24).Children(func() {
 			ui.Column(c).Grow(1).Gap(14).Children(func() {
@@ -49,13 +82,17 @@ var swap = ui.ElementTransition{
 }
 
 func (a *App) headline(c *ui.Context, p *palette) {
+	a.headlineSize(c, p, 80)
+}
+
+func (a *App) headlineSize(c *ui.Context, p *palette, sz float32) {
 	ph := a.ses.phase
-	h := float32(78)
+	h := sz * 78 / 80
 	if zh {
-		h = 94 // its glyphs fill the em
+		h = sz * 94 / 80 // its glyphs fill the em
 	}
 	ui.Box(c).Height(h).Children(func() {
-		t := display(c.Key(ph), tr(headlines[ph]), 80).Transition(swap).NoWrap()
+		t := display(c.Key(ph), tr(headlines[ph]), sz).Transition(swap).NoWrap()
 		if ph == starting {
 			slant(t).TextColor(p.muted)
 		}
@@ -76,7 +113,7 @@ func (a *App) subline(c *ui.Context, p *palette) {
 		}
 		ui.Text(c, n.Name).FontSize(14).FontWeight(500).SingleLine()
 		dot(c, p)
-		ui.Text(c, n.Config.Server).Font(mono).FontSize(12).TextColor(p.muted).SingleLine()
+		ui.Text(c, n.Config.Server).Font(mono).FontSize(12).TextColor(p.muted).SingleLine().Shrink(1)
 		if s.err != "" {
 			dot(c, p)
 			ui.Text(c, tr(s.err)).FontSize(13).TextColor(p.danger).SingleLine().Shrink(1)
@@ -288,9 +325,17 @@ func (a *App) grid(c *ui.Context, p *palette) {
 	if z.n == 0 {
 		z.next()
 	}
-	ui.Column(c).Width(9 * 24).Gap(14).Children(func() {
+	w := float32(9 * 24)
+	if compact(c) {
+		w = 9 * 20
+	}
+	ui.Column(c).Width(w).Gap(14).Children(func() {
 		label(c, tr("Puzzle")).TextColor(p.muted)
-		ui.Box(c).Grow(1).Shrink(1).MinHeight(9 * 12).Draw(func(pt *ui.Painter, r ui.Rect) {
+		box := ui.Box(c).Grow(1).Shrink(1).MinHeight(9 * 12)
+		if compact(c) {
+			box.Height(w)
+		}
+		box.Draw(func(pt *ui.Painter, r ui.Rect) {
 			cell := float32(int(min(r.W, r.H) / 9))
 			r = ui.Rect{X: r.X, Y: r.Y, W: 9 * cell, H: 9 * cell}
 			for i, d := range z.cells {
@@ -346,6 +391,33 @@ func (a *App) stats(c *ui.Context, p *palette) {
 		cells[0].n, cells[0].u, cells[1].n, cells[1].u, cells[2].n = "—", "", "—", "", "—"
 	}
 	cells[3].n, cells[3].u = size(today[0] + today[1])
+	if compact(c) {
+		cellView := func(i int) {
+			x := cells[i]
+			pad := float32(0)
+			if i%2 == 1 {
+				pad = 16
+			}
+			ui.Column(c.Key(i)).Grow(1).Basis(0).Gap(6).Padding(12, 0, 12, pad).Children(func() {
+				label(c, tr(x.name)).TextColor(p.muted)
+				ui.Row(c).Gap(4).AlignItems(ui.Baseline).Children(func() {
+					figure(c, x.n, 22).ContentTransition(ui.ContentTransition{Numeric: true})
+					ui.Text(c, x.u).Font(mono).FontSize(10).TextColor(p.muted)
+				})
+			})
+		}
+		ui.Column(c).Children(func() {
+			ui.Row(c).Dividers(1, p.rule).BorderWidth(0, 0, 1, 0).BorderColor(p.rule).Children(func() {
+				cellView(0)
+				cellView(1)
+			})
+			ui.Row(c).Dividers(1, p.rule).Children(func() {
+				cellView(2)
+				cellView(3)
+			})
+		})
+		return
+	}
 	ui.Row(c).Padding(16, 0).Dividers(1, p.rule).Gap(0).Children(func() {
 		for i, x := range cells {
 			ui.Column(c.Key(i)).Grow(1).Basis(0).Gap(8).PaddingX(func() float32 {
@@ -368,8 +440,8 @@ func (a *App) stats(c *ui.Context, p *palette) {
 // system proxy.
 func (a *App) controls(c *ui.Context, p *palette) {
 	set := &a.st.Settings
-	ui.Row(c).Padding(16, 0, 0).Gap(28).Children(func() {
-		ui.Row(c).Gap(12).Children(func() {
+	ui.Row(c).Wrap().Padding(16, 0, 0).Gap(20).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
 			label(c, tr("Mode")).TextColor(p.muted)
 			mode := 0
 			for i, m := range modeNames {
@@ -381,8 +453,10 @@ func (a *App) controls(c *ui.Context, p *palette) {
 				a.setMode(modeNames[m].mode)
 			}
 		})
-		ui.Spacer(c)
-		ui.Row(c).Gap(10).Children(func() {
+		if !compact(c) {
+			ui.Spacer(c)
+		}
+		ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
 			label(c, tr("TUN")).TextColor(p.muted)
 			tun := set.TUN
 			if ui.Switch(c, &tun).Label(tr("TUN")).Changed() {
@@ -391,12 +465,14 @@ func (a *App) controls(c *ui.Context, p *palette) {
 				a.restart()
 			}
 		})
-		ui.Row(c).Gap(10).Children(func() {
-			label(c, tr("System proxy")).TextColor(p.muted)
-			on := set.Proxy
-			if ui.Switch(c, &on).Label(tr("System proxy")).Changed() {
-				a.setProxy(on)
-			}
-		})
+		if runtime.GOOS != "android" {
+			ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+				label(c, tr("System proxy")).TextColor(p.muted)
+				on := set.Proxy
+				if ui.Switch(c, &on).Label(tr("System proxy")).Changed() {
+					a.setProxy(on)
+				}
+			})
+		}
 	})
 }

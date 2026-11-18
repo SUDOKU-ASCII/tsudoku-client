@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 )
 
@@ -112,6 +113,9 @@ func Load(path string) (*Store, error) {
 	st := &Store{}
 	b, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
+		if runtime.GOOS == "android" {
+			st.Settings.TUN = true
+		}
 		return st, nil
 	}
 	if err != nil {

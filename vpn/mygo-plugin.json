@@ -1,0 +1,16 @@
+{
+  "mobile": {
+    "id": "vpn",
+    "android": {
+      "sources": ["android/*.kt"],
+      "class": "VpnPlugin",
+      "permissions": [
+        "FOREGROUND_SERVICE",
+        "FOREGROUND_SERVICE_SPECIAL_USE"
+      ],
+      "application": [
+        "<service android:name=\"dev.mygo.TsudokuVpnService\" android:permission=\"android.permission.BIND_VPN_SERVICE\" android:foregroundServiceType=\"specialUse\" android:exported=\"false\"><intent-filter><action android:name=\"android.net.VpnService\" /></intent-filter><property android:name=\"android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE\" android:value=\"vpn\" /></service>"
+      ]
+    }
+  }
+}

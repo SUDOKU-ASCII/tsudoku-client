@@ -1,5 +1,5 @@
-// Package gui is the desktop client's interface: a window, a menu bar or
-// tray icon with its panel, and the session of cores they control.
+// Package gui is the client's interface: a window (or screen on a phone), a
+// menu bar or tray icon with its panel, and the session of cores they control.
 package gui
 
 import (
@@ -13,6 +13,7 @@ import (
 	"github.com/SUDOKU-ASCII/tsudoku-client/launch"
 	"github.com/SUDOKU-ASCII/tsudoku-client/profile"
 	"github.com/SUDOKU-ASCII/tsudoku-client/sysnet"
+	"github.com/SUDOKU-ASCII/tsudoku-client/vpn"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
@@ -102,7 +103,9 @@ func (a *App) ready() error {
 		Hidden:        login,
 		Content:       ui.View(a.view),
 	})
-	a.makeTray()
+	if runtime.GOOS != "android" {
+		a.makeTray()
+	}
 	a.win.OnClose(func(e *mygo.CloseEvent) {
 		if !a.quitting && a.tray != nil {
 			e.PreventDefault()
@@ -110,7 +113,7 @@ func (a *App) ready() error {
 		}
 	})
 	mygo.App.OnWindowAllClosed(func() {
-		if a.tray == nil {
+		if a.tray == nil && runtime.GOOS != "android" {
 			mygo.App.Quit()
 		}
 	})
@@ -119,6 +122,13 @@ func (a *App) ready() error {
 	mygo.App.OnWillQuit(func(*mygo.QuitEvent) { a.close() })
 	mygo.App.OnSecondInstance(func([]string, string) { a.show() })
 	mygo.App.OnActivate(func(bool) { a.show() })
+	mygo.App.OnOpenURL(func(u string) {
+		a.paste(u)
+		a.v.page = pageNodes
+		a.show()
+	})
+	mygo.Power.OnSuspend(func() { a.saveUsage() })
+	vpn.OnRevoke(func() { a.post(func() { a.ses.stop() }) })
 
 	go func() {
 		for range time.Tick(time.Minute) {

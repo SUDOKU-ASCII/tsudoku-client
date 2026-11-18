@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/SUDOKU-ASCII/tsudoku-client/profile"
+	"github.com/SUDOKU-ASCII/tsudoku-client/vpn"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
@@ -76,9 +77,10 @@ func (a *App) settingsPage(c *ui.Context, p *palette) {
 	d := v.prefs
 	dirty := *d != saved
 
+	pt, px, _ := pagePad(c)
 	ui.Column(c).Fill().Children(func() {
 		ui.Scroll(c).Grow(1).Children(func() {
-			ui.Column(c).Padding(56, 48, 48).Children(func() {
+			ui.Column(c).Padding(pt, px, 48).Children(func() {
 				pageHead(c, p, pageSettings, nil)
 				a.general(c, p, s)
 				a.proxyPrefs(c, p, s, d)
@@ -95,12 +97,12 @@ func (a *App) settingsPage(c *ui.Context, p *palette) {
 			})
 		})
 		if dirty {
-			ui.Row(c.Key("apply")).Padding(14, 48).Gap(10).AlignItems(ui.Center).
+			ui.Row(c.Key("apply")).Padding(14, px).Gap(10).AlignItems(ui.Center).
 				Background(p.paper).BorderWidth(1, 0, 0, 0).BorderColor(p.rule).
 				Transition(ui.ElementTransition{Animation: &ui.Smooth, Enter: &ui.Motion{Y: 24, Opacity: 0}, Exit: &ui.Motion{Y: 24, Opacity: 0}}).
 				Children(func() {
 					ui.Box(c).Size(7, 7).Background(p.accent)
-					ui.Text(c, tr("Changes not applied. Applying starts the connection again.")).FontSize(13).TextColor(p.muted).Grow(1)
+					ui.Text(c, tr("Changes not applied. Applying starts the connection again.")).FontSize(13).TextColor(p.muted).Grow(1).Shrink(1)
 					if ui.Button(c, tr("Revert")).Clicked() {
 						*d = saved
 					}
@@ -129,12 +131,14 @@ func (a *App) general(c *ui.Context, p *palette, s *profile.Settings) {
 				a.save()
 			}
 		})
-		row(c, p, tr("Open at login"), "", func() {
-			on := s.Login
-			if ui.Switch(c, &on).Label(tr("Open at login")).Changed() {
-				a.setLogin(on)
-			}
-		})
+		if runtime.GOOS != "android" {
+			row(c, p, tr("Open at login"), "", func() {
+				on := s.Login
+				if ui.Switch(c, &on).Label(tr("Open at login")).Changed() {
+					a.setLogin(on)
+				}
+			})
+		}
 		if runtime.GOOS == "darwin" {
 			row(c, p, tr("Speed in the menu bar"), "", func() {
 				on := s.Speed
@@ -166,12 +170,14 @@ func (a *App) proxyPrefs(c *ui.Context, p *palette, s *profile.Settings, d *pref
 				a.restart()
 			}
 		})
-		row(c, p, tr("System proxy"), "", func() {
-			on := s.Proxy
-			if ui.Switch(c, &on).Label(tr("System proxy")).Changed() {
-				a.setProxy(on)
-			}
-		})
+		if runtime.GOOS != "android" {
+			row(c, p, tr("System proxy"), "", func() {
+				on := s.Proxy
+				if ui.Switch(c, &on).Label(tr("System proxy")).Changed() {
+					a.setProxy(on)
+				}
+			})
+		}
 	})
 }
 
@@ -207,11 +213,14 @@ func (a *App) tunPrefs(c *ui.Context, p *palette, s *profile.Settings, d *prefs)
 }
 
 func (a *App) apiPrefs(c *ui.Context, p *palette, s *profile.Settings, d *prefs) {
+	narrow := compact(c)
 	part(c, p, "04", tr("External API"), func() {
 		row(c, p, tr("Listen"), "", func() {
 			slot(c, func() {
 				underline(c, p, &d.listen).Font(mono).Grow(1).Placeholder("127.0.0.1:9090").Label(tr("Listen"))
-				ui.Box(c).Width(64)
+				if !narrow {
+					ui.Box(c).Width(64)
+				}
 			})
 		})
 		row(c, p, tr("Secret"), "", func() {
@@ -233,15 +242,19 @@ func (a *App) apiPrefs(c *ui.Context, p *palette, s *profile.Settings, d *prefs)
 				}
 			})
 		})
-		row(c, p, tr("Dashboard"), "", func() {
-			slot(c, func() {
-				underline(c, p, &d.folder).Font(mono).Grow(1).Shrink(1).Placeholder(tr("None")).Label(tr("Dashboard")).SingleLine()
-				if iconButton(c, p, "folder-open", tr("Choose…")) {
-					a.chooseFolder(d)
-				}
-				ui.Box(c).Width(30)
+		if runtime.GOOS != "android" {
+			row(c, p, tr("Dashboard"), "", func() {
+				slot(c, func() {
+					underline(c, p, &d.folder).Font(mono).Grow(1).Shrink(1).Placeholder(tr("None")).Label(tr("Dashboard")).SingleLine()
+					if iconButton(c, p, "folder-open", tr("Choose…")) {
+						a.chooseFolder(d)
+					}
+					if !narrow {
+						ui.Box(c).Width(30)
+					}
+				})
 			})
-		})
+		}
 		if at := a.ses.ready.API; at != "" {
 			url := "http://" + at
 			ui.Row(c).Padding(16, 0).Gap(12).AlignItems(ui.Center).Children(func() {
@@ -271,11 +284,15 @@ func (a *App) about(c *ui.Context, p *palette) {
 			version = "dev"
 		}
 		row(c, p, "tsudoku "+version, "", nil)
-		row(c, p, tr("Data"), filepath.Dir(a.path), func() {
-			if ui.Button(c, tr("Show")).Clicked() {
-				mygo.Shell.ShowItemInFolder(a.path)
+		var openDir func()
+		if runtime.GOOS != "android" {
+			openDir = func() {
+				if ui.Button(c, tr("Show")).Clicked() {
+					mygo.Shell.ShowItemInFolder(a.path)
+				}
 			}
-		})
+		}
+		row(c, p, tr("Data"), filepath.Dir(a.path), openDir)
 	})
 }
 
@@ -290,8 +307,18 @@ func (a *App) chooseFolder(d *prefs) {
 }
 
 // part is a section of the settings: its number and name to the left, its
-// rows to the right.
+// rows to the right; stacked on a phone.
 func part(c *ui.Context, p *palette, n, title string, rows func()) {
+	if compact(c) {
+		ui.Column(c.Key(n)).Padding(22, 0, 4).Gap(6).Children(func() {
+			ui.Row(c).Gap(8).AlignItems(ui.Baseline).Children(func() {
+				ui.Text(c, n).Font(mono).FontSize(10).TextColor(p.accent)
+				ui.Text(c, title).Font(serif).FontSize(22).LineHeight(1.05)
+			})
+			ui.Column(c).Children(rows)
+		})
+		return
+	}
 	ui.Row(c.Key(n)).Padding(28, 0, 8).Gap(32).AlignItems(ui.Start).Children(func() {
 		ui.Column(c).Width(188).Gap(8).Padding(16, 0, 0).Children(func() {
 			ui.Text(c, n).Font(mono).FontSize(10).TextColor(p.accent)
@@ -303,7 +330,11 @@ func part(c *ui.Context, p *palette, n, title string, rows func()) {
 
 // row is a setting: its name, and its value or control at the end.
 func row(c *ui.Context, p *palette, title, value string, control func()) {
-	ui.Row(c.Key(title)).Padding(16, 0).Gap(24).AlignItems(ui.Center).
+	gap := float32(24)
+	if compact(c) {
+		gap = 12
+	}
+	ui.Row(c.Key(title)).Padding(16, 0).Gap(gap).AlignItems(ui.Center).
 		BorderWidth(0, 0, 1, 0).BorderColor(p.faint).Children(func() {
 		ui.Column(c).Grow(1).Shrink(1).Children(func() { name(c, title, value) })
 		if control != nil {
@@ -315,7 +346,11 @@ func row(c *ui.Context, p *palette, title, value string, control func()) {
 // slot is the room of a typed setting's input and its buttons, the same
 // in each row, so that the inputs line up.
 func slot(c *ui.Context, f func()) {
-	ui.Row(c).Width(280).Gap(4).AlignItems(ui.Center).Children(f)
+	w := float32(280)
+	if compact(c) {
+		w = 188
+	}
+	ui.Row(c).Width(w).Gap(4).AlignItems(ui.Center).Children(f)
 }
 
 func name(c *ui.Context, title, hint string) {
@@ -365,6 +400,9 @@ func secret() string {
 // lanIP is this computer's address on its local network, or "": the
 // first private IPv4 address that is not a TUN's.
 func lanIP() string {
+	if ip := vpn.LANIP(); ip != "" {
+		return ip
+	}
 	addrs, _ := net.InterfaceAddrs()
 	fake := netip.MustParsePrefix("198.18.0.0/15")
 	for _, ad := range addrs {
