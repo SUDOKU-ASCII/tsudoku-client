@@ -31,6 +31,10 @@ import android.os.Handler
 import android.os.Looper
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
+import android.view.Display
+import android.view.Surface
+import android.view.SurfaceHolder
+import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -350,6 +354,7 @@ internal object ResumeCover : Application.ActivityLifecycleCallbacks {
         val app = context.applicationContext as? Application ?: return
         installed = true
         app.registerActivityLifecycleCallbacks(this)
+        HostImpl.activity?.let { Smooth.apply(it) } // it came before the callbacks
     }
 
     fun setTheme(pref: String) {
@@ -366,7 +371,7 @@ internal object ResumeCover : Application.ActivityLifecycleCallbacks {
         v.post { hide() }
     }
 
-    private fun paperColor(ctx: Context): Int {
+    fun paperColor(ctx: Context): Int {
         val dark = when (themePref) {
             "dark" -> true
             "light" -> false
@@ -409,7 +414,10 @@ internal object ResumeCover : Application.ActivityLifecycleCallbacks {
 
     override fun onActivityCreated(a: Activity, savedInstanceState: Bundle?) {
         if (a !is MyGoActivity) return
-        if (stopped) show(a)
+        // The process outlived its last window (the VPN keeps it): the splash
+        // holds only the first, so this one is covered until Go draws.
+        if (HostImpl.drew) stopped = true
+        Smooth.apply(a)
     }
 
     override fun onActivityStarted(a: Activity) {
@@ -423,7 +431,9 @@ internal object ResumeCover : Application.ActivityLifecycleCallbacks {
         }
     }
 
-    override fun onActivityResumed(a: Activity) {}
+    override fun onActivityResumed(a: Activity) {
+        if (a is MyGoActivity) Smooth.apply(a)
+    }
     override fun onActivityPaused(a: Activity) {}
 
     override fun onActivityStopped(a: Activity) {
@@ -919,5 +929,63 @@ class TsudokuTileService : TileService() {
                 requestListeningState(ctx.applicationContext, ComponentName(ctx.applicationContext, TsudokuTileService::class.java))
             }
         }
+    }
+}
+
+/**
+ * Smooth asks for the display's fastest mode at the window, which OEM ROMs
+ * honour where a surface's vote alone is ignored, votes for it on the
+ * surface even when the switch is not seamless, and paints an empty
+ * surface with the paper instead of black.
+ */
+internal object Smooth {
+    private val hooked = java.util.WeakHashMap<SurfaceView, Boolean>()
+    private val watched = java.util.WeakHashMap<Activity, Boolean>()
+
+    private fun best(a: Activity): Display.Mode? {
+        val d = (if (Build.VERSION.SDK_INT >= 30) a.display else @Suppress("DEPRECATION") a.windowManager.defaultDisplay) ?: return null
+        val cur = d.mode
+        return d.supportedModes
+            .filter { it.physicalWidth == cur.physicalWidth && it.physicalHeight == cur.physicalHeight }
+            .maxByOrNull { it.refreshRate }
+    }
+
+    fun apply(a: Activity) {
+        best(a)?.let { m ->
+            val lp = a.window.attributes
+            if (lp.preferredDisplayModeId != m.modeId) {
+                lp.preferredDisplayModeId = m.modeId
+                a.window.attributes = lp
+            }
+        }
+        val decor = a.window.decorView
+        if (watched.put(a, true) == null) {
+            decor.viewTreeObserver.addOnGlobalLayoutListener { walk(decor, a) } // mygo adds its surface later
+        }
+        walk(decor, a)
+    }
+
+    private fun walk(v: View, a: Activity) {
+        if (v is SurfaceView) {
+            if (hooked.put(v, true) == null) hook(v, a)
+            return
+        }
+        if (v is ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i), a)
+    }
+
+    private fun vote(h: SurfaceHolder, a: Activity) {
+        if (Build.VERSION.SDK_INT < 31 || !h.surface.isValid) return
+        val hz = best(a)?.refreshRate ?: return
+        runCatching { h.surface.setFrameRate(hz, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT, Surface.CHANGE_FRAME_RATE_ALWAYS) }
+    }
+
+    private fun hook(sv: SurfaceView, a: Activity) {
+        if (Build.VERSION.SDK_INT >= 33) sv.setResizeBackgroundColor(ResumeCover.paperColor(a))
+        sv.holder.addCallback(object : SurfaceHolder.Callback {
+            override fun surfaceCreated(h: SurfaceHolder) {}
+            override fun surfaceChanged(h: SurfaceHolder, f: Int, w: Int, ht: Int) = vote(h, a)
+            override fun surfaceDestroyed(h: SurfaceHolder) {}
+        })
+        vote(sv.holder, a)
     }
 }
