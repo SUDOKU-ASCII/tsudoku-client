@@ -1,8 +1,8 @@
 name: release
 
 # On a tag v*, as mygo.json's version, of a commit ci has passed: build the
-# apps of each platform, on runners of their own, into a draft release with their
-# SHA-256 sums, which is published by hand; a pre-release if the tag has a
+# apps of each platform, on runners of their own, into a release with their
+# SHA-256 sums, a draft until all are up; a pre-release if the tag has a
 # suffix, as v0.2.0-rc1. Desktop apps are not signed (macOS's ad hoc); the
 # Android APK is signed with ANDROID_KEYSTORE if set, else the debug key.
 on:
@@ -89,3 +89,4 @@ jobs:
           rm -f SHA256SUMS
           sha256sum * > SHA256SUMS
           gh release upload "$GITHUB_REF_NAME" SHA256SUMS --repo "$GITHUB_REPOSITORY" --clobber
+          gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false
