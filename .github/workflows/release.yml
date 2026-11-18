@@ -47,7 +47,7 @@ jobs:
           - { name: macOS, os: macos-latest, platforms: darwin/universal }
           - { name: Windows, os: ubuntu-latest, platforms: windows/amd64 windows/arm64 }
           - { name: Linux, os: ubuntu-latest, platforms: linux/amd64 linux/arm64 }
-          - { name: Android, os: ubuntu-latest, platforms: android }
+          - { name: Android, os: ubuntu-latest, platforms: android/arm64 }
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/go

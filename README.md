@@ -18,7 +18,7 @@ Releases have, for each version:
 | macOS 12 and later | `tsudoku-*.dmg`, one app for Intel and Apple silicon |
 | Windows 10 and later | `tsudoku-*-setup-*.exe`, x64 and Arm64 |
 | Linux | `.deb`, `.rpm` and `.tar.gz`, x86-64 and Arm64 |
-| Android 8.0 and later | `tsudoku-*.apk`, Arm64, Arm and x86-64 |
+| Android 8.0 and later | `tsudoku-*.apk`, Arm64 |
 
 The apps are not signed by a developer certificate yet. On macOS, the
 first launch is blocked; allow it in System Settings, Privacy & Security,
@@ -92,7 +92,7 @@ Go 1.27 or later, and access to the tsudoku module:
 make test                         # gofmt, vet, mygo vet, tests
 make app                          # every platform, into build/
 make app PLATFORMS=darwin/arm64   # one
-make app PLATFORMS=android        # Android .apk (needs Android SDK, NDK, Java 17)
+make app PLATFORMS=android/arm64  # Android .apk (needs Android SDK, NDK, Java 17)
 ```
 
 `make app` builds the core for each desktop platform into `resources/`,
