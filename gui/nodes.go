@@ -72,13 +72,9 @@ func (a *App) nodes(c *ui.Context, p *palette) {
 			})
 			return
 		}
-		ui.Scroll(c).Grow(1).Children(func() {
-			ui.Column(c).Children(func() {
-				for i := range a.st.Nodes {
-					a.nodeRow(c, p, i)
-				}
-			})
-		})
+		nodes := a.st.Nodes
+		a.v.nodeList.Key = func(i int) any { return nodes[i].ID }
+		ui.List(c, &a.v.nodeList, len(nodes), func(i int) { a.nodeRow(c, p, i) }).Grow(1)
 	})
 	a.sheet(c, p)
 	a.share(c, p)
@@ -164,7 +160,7 @@ func (a *App) latency(c *ui.Context, p *palette, id string) {
 	switch {
 	case !tested:
 	case d == nil:
-		op = 0.3 + 0.7*b.Loop("wait", time.Second, ui.Bounce(ui.EaseInOut))
+		op = 0.3 + 0.7*pulse(b, "wait", time.Second)
 	case d.Error == "timeout":
 		s, col, op = tr("timed out"), p.danger, 1
 	case d.Error != "":

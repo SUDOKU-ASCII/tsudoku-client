@@ -34,6 +34,8 @@ type session struct {
 	la  *launch.Launcher
 	sys *sysnet.Manager
 
+	logsDue bool // the Logs page draws again soon, a burst of logs at once
+
 	sysq   chan func() // changes to the system's settings, in order
 	sysmu  sync.Mutex  // held while one runs
 	closed atomic.Bool // no more changes: we are quitting
@@ -172,6 +174,23 @@ func (s *session) read(c *core) {
 	}
 }
 
+// logsLater draws the Logs page again within a tenth of a second, so a
+// busy core does not draw it for every line, nor stall a scroll.
+func (s *session) logsLater(vis bool) {
+	if !vis || s.a.v.page != pageLogs || s.logsDue {
+		return
+	}
+	s.logsDue = true
+	time.AfterFunc(100*time.Millisecond, func() {
+		mygo.RunOnMain(func() {
+			s.logsDue = false
+			if s.a.win != nil {
+				s.a.win.Invalidate()
+			}
+		})
+	})
+}
+
 // handle takes an event of c on the main thread, reporting which windows
 // need to draw again.
 func (s *session) handle(c *core, ev *ctl.Event) (win, panel bool) {
@@ -211,12 +230,12 @@ func (s *session) handle(c *core, ev *ctl.Event) (win, panel bool) {
 		return vis && (s.a.v.page == pageOverview || s.a.v.page == pageUsage && (du > 0 || dd > 0)), !s.a.suspended && s.a.panel != nil
 	case ev.Log != nil:
 		s.logs.push(*ev.Log)
-		return vis && s.a.v.page == pageLogs, false
+		s.logsLater(vis)
 	case len(ev.Logs) > 0:
 		for _, l := range ev.Logs {
 			s.logs.push(l)
 		}
-		return vis && s.a.v.page == pageLogs, false
+		s.logsLater(vis)
 	case ev.Conns != nil:
 		s.conns = ev.Conns
 		return vis && s.a.v.page == pageConns, false

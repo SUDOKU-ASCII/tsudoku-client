@@ -14,14 +14,21 @@ import (
 
 func (a *App) connsPage(c *ui.Context, p *palette) {
 	s := a.ses
-	idx := a.v.connIdx[:0]
 	q := strings.ToLower(strings.TrimSpace(a.v.query))
-	for i := len(s.conns) - 1; i >= 0; i-- {
-		if q == "" || matches(&s.conns[i], q) {
-			idx = append(idx, i)
-		}
+	var at *ctl.Connection
+	if len(s.conns) > 0 {
+		at = &s.conns[0]
 	}
-	a.v.connIdx = idx
+	if at != a.v.connAt || len(s.conns) != a.v.connN || q != a.v.connQ || a.v.connIdx == nil {
+		idx := a.v.connIdx[:0] // chosen again only as the list or the search changes
+		for i := len(s.conns) - 1; i >= 0; i-- {
+			if q == "" || matches(&s.conns[i], q) {
+				idx = append(idx, i)
+			}
+		}
+		a.v.connIdx, a.v.connAt, a.v.connN, a.v.connQ = idx, at, len(s.conns), q
+	}
+	idx := a.v.connIdx
 
 	pt, px, pb := pagePad(c)
 	stacked := compact(c) || medium(c)

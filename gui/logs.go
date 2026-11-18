@@ -13,22 +13,41 @@ import (
 
 var levelName = [...]string{"DEBUG", "INFO", "WARN", "ERROR"}
 
-var levelRank = map[string]int{"debug": 0, "info": 1, "warning": 2, "warn": 2, "error": 3}
+func levelRank(l string) int {
+	switch l {
+	case "debug":
+		return 0
+	case "warning", "warn":
+		return 2
+	case "error":
+		return 3
+	}
+	return 1
+}
 
 func (a *App) logsPage(c *ui.Context, p *palette) {
 	r := &a.ses.logs
 	v := &a.v
-	if v.logSeq != r.seq || v.logLevel != v.level || v.logIdx == nil {
-		v.logIdx = v.logIdx[:0]
-		for i := range r.n {
-			if levelRank[r.at(i).Level] >= v.level {
-				v.logIdx = append(v.logIdx, i)
+	first := r.seq - uint64(r.n) // the number of the oldest log kept
+	if v.logLevel != v.level || v.logIdx == nil {
+		v.logIdx, v.logSeq, v.logLevel = v.logIdx[:0], first, v.level
+	}
+	if v.logSeq != r.seq { // only the logs that came since are looked at
+		k := 0
+		for k < len(v.logIdx) && v.logIdx[k] < first {
+			k++
+		}
+		if k > 0 {
+			v.logIdx = append(v.logIdx[:0], v.logIdx[k:]...)
+		}
+		for s := max(v.logSeq, first); s < r.seq; s++ {
+			if levelRank(r.at(int(s-first)).Level) >= v.level {
+				v.logIdx = append(v.logIdx, s)
 			}
 		}
-		v.logSeq, v.logLevel = r.seq, v.level
+		v.logSeq = r.seq
 	}
 	idx := v.logIdx
-	first := r.seq - uint64(r.n) // the number of the oldest log kept
 
 	pt, px, pb := pagePad(c)
 	ui.Column(c).Fill().Padding(pt, px, pb).Children(func() {
@@ -42,8 +61,8 @@ func (a *App) logsPage(c *ui.Context, p *palette) {
 			ui.Row(c).Gap(8).Children(func() {
 				if ui.Button(c, tr("Copy")).Disabled(len(idx) == 0).Clicked() {
 					var b strings.Builder
-					for _, i := range idx {
-						l := r.at(i)
+					for _, s := range idx {
+						l := r.at(int(s - first))
 						b.WriteString(l.Time.Format("15:04:05 ") + l.Level + " " + l.Message + "\n")
 					}
 					mygo.Clipboard.WriteText(b.String())
@@ -56,9 +75,9 @@ func (a *App) logsPage(c *ui.Context, p *palette) {
 			})
 		})
 		v.logs.FollowEnd = true
-		v.logs.Key = func(i int) any { return first + uint64(idx[i]) }
+		v.logs.Key = func(i int) any { return idx[i] }
 		ui.List(c, &v.logs, len(idx), func(i int) {
-			logRow(c, p, r.at(idx[i]))
+			logRow(c, p, r.at(int(idx[i]-first)))
 		}).Grow(1).Padding(8, 0).Children(func() {
 			if len(idx) == 0 {
 				msg := tr("Nothing logged.")
@@ -73,7 +92,8 @@ func (a *App) logsPage(c *ui.Context, p *palette) {
 
 func logRow(c *ui.Context, p *palette, l *ctl.Log) {
 	col := p.muted
-	switch levelRank[l.Level] {
+	rank := levelRank(l.Level)
+	switch rank {
 	case 0:
 		col = p.muted.Alpha(0.5)
 	case 2:
@@ -88,10 +108,13 @@ func logRow(c *ui.Context, p *palette, l *ctl.Log) {
 	}
 	ui.Row(c).Padding(5, 4).Gap(gap).AlignItems(ui.Start).Children(func() {
 		ui.Text(c, l.Time.Format("15:04:05")).Font(mono).FontSize(11).TextColor(p.muted).NoWrap()
-		ui.Text(c, levelName[levelRank[l.Level]]).Font(mono).FontSize(10).
+		ui.Text(c, levelName[rank]).Font(mono).FontSize(10).
 			LetterSpacing(0.6).TextColor(col).Width(lvlW).Margin(1, 0, 0, 0)
-		msg := ui.Text(c, l.Message).Font(mono).FontSize(11.5).LineHeight(1.45).Grow(1).Shrink(1).Selectable()
-		if levelRank[l.Level] >= 3 {
+		msg := ui.Text(c, l.Message).Font(mono).FontSize(11.5).LineHeight(1.45).Grow(1).Shrink(1)
+		if !mobile { // a drag on a phone scrolls
+			msg.Selectable()
+		}
+		if rank >= 3 {
 			msg.TextColor(p.danger)
 		}
 	})

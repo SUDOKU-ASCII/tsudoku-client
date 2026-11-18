@@ -249,7 +249,7 @@ func (a *App) subline(c *ui.Context, p *palette) {
 			switch {
 			case s.delaying || s.delay == nil:
 				ui.Text(c, "— ms").Font(mono).FontSize(12).TextColor(p.muted).
-					Opacity(0.4 + 0.6*d.Loop("wait", time.Second, ui.Bounce(ui.EaseInOut)))
+					Opacity(0.4 + 0.6*pulse(d, "wait", time.Second))
 			case s.delay.Error != "":
 				ui.Text(c, tr("timed out")).Font(mono).FontSize(12).TextColor(p.danger)
 			default:
@@ -299,8 +299,8 @@ func bigSwitchSize(c *ui.Context, p *palette, ph phase, w, h float32) bool {
 	if ph == running {
 		fill, edge = p.accent, p.accent
 	} else if ph == starting {
-		pulse := b.Loop("pulse", 1400*time.Millisecond, ui.Bounce(ui.EaseInOut))
-		fill, edge = p.accent.Alpha(0.12+0.18*pulse), p.accent.Alpha(0.5)
+		br := pulse(b, "pulse", 1400*time.Millisecond)
+		fill, edge = p.accent.Alpha(0.12+0.18*br), p.accent.Alpha(0.5)
 	}
 	b.Background(b.AnimateColor("fill", fill, ui.Smooth)).Border(1, b.AnimateColor("edge", edge, ui.Smooth))
 	knob := ui.Hex("#121211")

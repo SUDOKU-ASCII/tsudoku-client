@@ -44,6 +44,7 @@ type view struct {
 	cachedApps []vpn.AppInfo // installed Android apps, cached across opens
 	query      string        // the connections'
 	conns      ui.ListState
+	nodeList   ui.ListState
 	logs       ui.ListState
 	level      int // the logs shown: all, info and up, warnings and up, errors
 	usage      int // the usage page's span: 0 the last day, 1 the last month
@@ -51,16 +52,20 @@ type view struct {
 	usagePinned bool // a bar of the usage chart held by tap
 	usageBar    int
 
-	connIdx, logIdx []int // the rows shown, reused
-	logSeq          uint64
-	logLevel        int
-	rules           string // the rules as edited
-	rulesDirty      bool
-	prefs           *prefs // the settings as typed; nil, as saved
-	showSecret      bool
-	lanIP           string
-	tests           map[string]*ctl.Delay // by node ID; nil while testing
-	puzzle          puzzle
+	connIdx    []int // the rows shown, reused
+	connAt     *ctl.Connection
+	connN      int
+	connQ      string
+	logIdx     []uint64 // the numbers of the logs shown
+	logSeq     uint64
+	logLevel   int
+	rules      string // the rules as edited
+	rulesDirty bool
+	prefs      *prefs // the settings as typed; nil, as saved
+	showSecret bool
+	lanIP      string
+	tests      map[string]*ctl.Delay // by node ID; nil while testing
+	puzzle     puzzle
 }
 
 const (
@@ -200,7 +205,7 @@ func (a *App) masthead(c *ui.Context, p *palette) {
 			case running:
 				col = p.accent
 			case starting:
-				col = p.accent.Alpha(0.3 + 0.7*dot.Loop("pulse", 1200*time.Millisecond, ui.Bounce(ui.EaseInOut)))
+				col = p.accent.Alpha(0.3 + 0.7*pulse(dot, "pulse", 1200*time.Millisecond))
 			}
 			dot.Background(col)
 			label(c, tr(phaseName[s.phase])).TextColor(p.ink)
@@ -404,7 +409,7 @@ func (a *App) railStatus(c *ui.Context, p *palette) {
 			case running:
 				col = p.accent
 			case starting:
-				col = p.accent.Alpha(0.3 + 0.7*dot.Loop("pulse", 1200*time.Millisecond, ui.Bounce(ui.EaseInOut)))
+				col = p.accent.Alpha(0.3 + 0.7*pulse(dot, "pulse", 1200*time.Millisecond))
 			}
 			dot.Background(col)
 			label(c, tr(phaseName[s.phase])).TextColor(p.ink)

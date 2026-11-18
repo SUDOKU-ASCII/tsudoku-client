@@ -61,7 +61,7 @@ func (a *App) usagePage(c *ui.Context, p *palette) {
 				ui.Column(c).Grow(1).Basis(0).Gap(6).Padding(12, 0, 12, pad).Children(func() {
 					label(c, name).TextColor(p.muted)
 					ui.Row(c).Gap(4).AlignItems(ui.Baseline).Children(func() {
-						figure(c, n, 22).ContentTransition(ui.ContentTransition{Numeric: true})
+						liveFigure(c, n, 22)
 						ui.Text(c, u).Font(mono).FontSize(10).TextColor(p.muted)
 					})
 				})
@@ -82,7 +82,7 @@ func (a *App) usagePage(c *ui.Context, p *palette) {
 					ui.Column(c).Grow(1).Basis(0).Gap(10).PaddingX(20).Children(func() {
 						label(c, name).TextColor(p.muted)
 						ui.Row(c).Gap(5).AlignItems(ui.Baseline).Children(func() {
-							figure(c, n, 26).ContentTransition(ui.ContentTransition{Numeric: true})
+							liveFigure(c, n, 26)
 							ui.Text(c, u).Font(mono).FontSize(11).TextColor(p.muted)
 						})
 					})

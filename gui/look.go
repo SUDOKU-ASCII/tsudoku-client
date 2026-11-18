@@ -6,6 +6,7 @@ import (
 	"path"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -191,4 +192,15 @@ func choice(c *ui.Context, p *palette, key any, sel int, labels ...string) (int,
 		}
 	})
 	return sel, changed
+}
+
+// pulse is a breath of el between 0 and 1. A breath draws the whole window
+// at every frame, which a phone cannot spare while it scrolls: there, it holds.
+func pulse(el interface {
+	Loop(any, time.Duration, ui.Easing) float32
+}, key string, period time.Duration) float32 {
+	if mobile {
+		return 0.6
+	}
+	return el.Loop(key, period, ui.Bounce(ui.EaseInOut))
 }
