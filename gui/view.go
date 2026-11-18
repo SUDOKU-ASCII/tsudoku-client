@@ -115,18 +115,23 @@ func (a *App) view(c *ui.Context) {
 	}
 	a.toasts = a.toasts[:0]
 	c.Root().Background(p.paper)
-	if a.resuming {
-		a.resuming = false
-		mygo.RunOnMain(vpn.FrameShown)
+	if now := time.Now(); now.Before(a.uncover) && now.Sub(a.nudged) >= 100*time.Millisecond {
+		a.nudged = now
+		// From a goroutine, it waits for the main thread: for this frame
+		// presented. The host waits for its surface besides.
+		go mygo.RunOnMain(vpn.FrameShown)
 	}
-	if mobile && a.v.page != pageOverview && a.v.edit == nil && a.v.qr == "" && a.v.apps == nil && !a.v.sudo.open && !a.v.menuOpen {
+	// Android's back goes back to the overview; only from there does it
+	// leave. What is open over a page takes it first, and closes.
+	if v := &a.v; mobile && v.page != pageOverview && v.edit == nil && v.qr == "" && v.apps == nil && !v.menuOpen {
 		c.OnWindowShortcut(0, ui.KeyBack, func() {
 			mygo.Haptics.Selection()
-			if compact(c) && (a.v.page == pageRules || a.v.page == pageUsage) {
+			switch {
+			case compact(c) && (v.page == pageRules || v.page == pageUsage):
 				a.goTo(pageSettings) // from a page of the settings, back to them
-				return
+			default:
+				a.goTo(pageOverview)
 			}
-			a.goTo(pageOverview)
 		})
 	}
 

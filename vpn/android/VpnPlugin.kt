@@ -31,6 +31,7 @@ import android.os.Handler
 import android.os.Looper
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
+import android.view.Choreographer
 import android.view.Display
 import android.view.Surface
 import android.view.SurfaceHolder
@@ -347,6 +348,7 @@ internal object ResumeCover : Application.ActivityLifecycleCallbacks {
     private var cold = false // the window is new: Go takes longer to draw
     private var themePref = ""
     private var cover: View? = null
+    private var shows = 0 // each show; a hide meant for one before it does not lift it
     private val handler = Handler(Looper.getMainLooper())
     private val fallbackHide = Runnable { hide() }
 
@@ -359,7 +361,7 @@ internal object ResumeCover : Application.ActivityLifecycleCallbacks {
         Smooth.apply(a)
         if (a is MyGoActivity && !HostImpl.drew) {
             show(a)
-            handler.postDelayed(fallbackHide, 3000)
+            handler.postDelayed(fallbackHide, 4000)
         }
     }
 
@@ -370,11 +372,24 @@ internal object ResumeCover : Application.ActivityLifecycleCallbacks {
     }
 
     fun frameShown() {
-        handler.removeCallbacks(fallbackHide)
+        handler.post { lift() } // on the main thread, which Choreographer needs
+    }
+
+    private fun lift() {
         val v = cover ?: return
         if (v.visibility != View.VISIBLE) return
-        // Defer one UI turn so SurfaceFlinger latches Go's swapped EGL buffer first.
-        v.post { hide() }
+        // A frame before the surface was made drew nothing: Go tells again.
+        if (!surfaceReady(v.rootView)) return
+        handler.removeCallbacks(fallbackHide)
+        val n = shows
+        // A vsync and a UI turn, for SurfaceFlinger to latch Go's buffer first.
+        Choreographer.getInstance().postFrameCallback { v.post { if (n == shows) hide() } }
+    }
+
+    private fun surfaceReady(v: View): Boolean = when (v) {
+        is SurfaceView -> v.isShown && v.width > 0 && v.holder.surface.isValid
+        is ViewGroup -> (0 until v.childCount).any { surfaceReady(v.getChildAt(it)) }
+        else -> false
     }
 
     private fun paperColor(ctx: Context): Int {
@@ -403,13 +418,16 @@ internal object ResumeCover : Application.ActivityLifecycleCallbacks {
             (v.parent as? ViewGroup)?.removeView(v)
             content.addView(v, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         }
-        v.setBackgroundColor(paperColor(a))
+        val paper = paperColor(a)
+        v.setBackgroundColor(paper)
+        a.window.decorView.setBackgroundColor(paper) // not the theme's black, at the edges
         v.bringToFront()
         return v
     }
 
     private fun show(a: Activity) {
         handler.removeCallbacks(fallbackHide)
+        shows++
         ensureCover(a)?.visibility = View.VISIBLE
     }
 
@@ -434,7 +452,7 @@ internal object ResumeCover : Application.ActivityLifecycleCallbacks {
             show(a)
             // Exit background mode before SurfaceCreated/Choreographer so the first VSYNC draws.
             Go.ask(Event.background(false))
-            handler.postDelayed(fallbackHide, if (cold) 3000 else 450)
+            handler.postDelayed(fallbackHide, if (cold) 4000 else 1500)
             cold = false
         }
     }

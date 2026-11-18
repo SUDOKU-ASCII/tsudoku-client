@@ -34,9 +34,11 @@ type App struct {
 	usageTimer  *time.Timer  // coalesces writes of usage.json while traffic flows
 	suspended   bool         // the screen is off or the app is in the background
 	suspendedAt time.Time    // when suspended became true
-	resuming    bool         // waiting to swap the first frame after resume on Android
-	quitting    bool
-	again       bool // the settings changed while a core started: restart it once ready
+	// Until uncover, on Android, the frames tell the host's cover that Go
+	// drew: the first after a start or resume may come before the surface.
+	uncover, nudged time.Time
+	quitting        bool
+	again           bool // the settings changed while a core started: restart it once ready
 
 	io     chan func() // file writes, in order, off the main thread
 	ioDone chan struct{}
@@ -51,7 +53,10 @@ func Run() error {
 		return nil
 	}
 	mygo.App.SetName("tsudoku")
-	a := &App{resuming: mobile} // the first frame lifts the cover too
+	a := &App{}
+	if mobile {
+		a.uncover = time.Now().Add(6 * time.Second) // the first frames lift the cover too
+	}
 	mygo.App.WhenReady(func() {
 		if err := a.ready(); err != nil {
 			go func() {
@@ -97,7 +102,6 @@ func (a *App) ready() error {
 	setTheme(st.Settings.Theme)
 	a.syncTray()
 
-	a.frameStats()
 	login := mygo.App.WasOpenedAtLogin()
 	a.win = mygo.NewWindow(mygo.WindowOptions{
 		Title:           "tsudoku",
@@ -158,7 +162,7 @@ func (a *App) ready() error {
 		}
 		a.suspended = false
 		if runtime.GOOS == "android" {
-			a.resuming = true
+			a.uncover = time.Now().Add(3 * time.Second)
 		}
 		a.syncQuiet()
 		if a.ses.phase == running && slept >= 20*time.Second {
