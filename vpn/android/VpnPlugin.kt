@@ -344,6 +344,7 @@ internal object AppCatalog {
 internal object ResumeCover : Application.ActivityLifecycleCallbacks {
     private var installed = false
     private var stopped = false
+    private var cold = false // the window is new: Go takes longer to draw
     private var themePref = ""
     private var cover: View? = null
     private val handler = Handler(Looper.getMainLooper())
@@ -354,7 +355,12 @@ internal object ResumeCover : Application.ActivityLifecycleCallbacks {
         val app = context.applicationContext as? Application ?: return
         installed = true
         app.registerActivityLifecycleCallbacks(this)
-        HostImpl.activity?.let { Smooth.apply(it) } // it came before the callbacks
+        val a = HostImpl.activity ?: return // it came before the callbacks
+        Smooth.apply(a)
+        if (a is MyGoActivity && !HostImpl.drew) {
+            show(a)
+            handler.postDelayed(fallbackHide, 3000)
+        }
     }
 
     fun setTheme(pref: String) {
@@ -414,9 +420,10 @@ internal object ResumeCover : Application.ActivityLifecycleCallbacks {
 
     override fun onActivityCreated(a: Activity, savedInstanceState: Bundle?) {
         if (a !is MyGoActivity) return
-        // The process outlived its last window (the VPN keeps it): the splash
-        // holds only the first, so this one is covered until Go draws.
-        if (HostImpl.drew) stopped = true
+        // Every window is covered until Go has drawn in it: the splash
+        // holds only the first of a process, and lets go a frame early.
+        stopped = true
+        cold = true
         Smooth.apply(a)
     }
 
@@ -427,7 +434,8 @@ internal object ResumeCover : Application.ActivityLifecycleCallbacks {
             show(a)
             // Exit background mode before SurfaceCreated/Choreographer so the first VSYNC draws.
             Go.ask(Event.background(false))
-            handler.postDelayed(fallbackHide, 450)
+            handler.postDelayed(fallbackHide, if (cold) 3000 else 450)
+            cold = false
         }
     }
 

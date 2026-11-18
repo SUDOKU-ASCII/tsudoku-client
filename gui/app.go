@@ -51,7 +51,7 @@ func Run() error {
 		return nil
 	}
 	mygo.App.SetName("tsudoku")
-	a := &App{}
+	a := &App{resuming: mobile} // the first frame lifts the cover too
 	mygo.App.WhenReady(func() {
 		if err := a.ready(); err != nil {
 			go func() {
@@ -97,6 +97,7 @@ func (a *App) ready() error {
 	setTheme(st.Settings.Theme)
 	a.syncTray()
 
+	a.frameStats()
 	login := mygo.App.WasOpenedAtLogin()
 	a.win = mygo.NewWindow(mygo.WindowOptions{
 		Title:           "tsudoku",
