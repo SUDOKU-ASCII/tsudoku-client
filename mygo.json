@@ -1,7 +1,7 @@
 {
   "name": "tsudoku",
   "identifier": "io.github.sudoku-ascii.tsudoku",
-  "version": "1.0.0-rc02",
+  "version": "1.0.0-rc03",
   "copyright": "© 2026 saba",
   "license": "GPL-3.0-only",
   "main": "./cmd/tsudoku-client",
