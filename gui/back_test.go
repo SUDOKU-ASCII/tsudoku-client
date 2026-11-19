@@ -19,19 +19,21 @@ func TestPhoneBack(t *testing.T) {
 		"editor": func() { a.v.edit = newEditor(&a.st.Nodes[0]) },
 		"share":  func() { a.v.qr = a.st.Nodes[0].ID },
 		"menu":   func() { a.v.menuID, a.v.menuOpen = a.st.Nodes[0].ID, true },
+		"apps":   func() { a.v.apps = &appPicker{} },
 	} {
 		open()
 		tt.Frame()
 		tt.Frame()
+		tt.Key(0, ui.KeyEscape) // as Android's back comes
 		tt.Key(0, ui.KeyBack)
 		tt.Frame()
 		tt.Frame()
-		if a.v.edit != nil || a.v.qr != "" || a.v.menuOpen {
+		if a.v.edit != nil || a.v.qr != "" || a.v.menuOpen || a.v.apps != nil {
 			t.Errorf("back left the %s open", name)
 		}
 		if a.v.page != pageNodes {
 			t.Errorf("back on the %s went to page %v", name, a.v.page)
 		}
-		a.v.edit, a.v.qr, a.v.menuOpen = nil, "", false
+		a.v.edit, a.v.qr, a.v.menuOpen, a.v.apps = nil, "", false, nil
 	}
 }

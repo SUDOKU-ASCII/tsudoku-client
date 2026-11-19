@@ -94,6 +94,11 @@ func (a *App) phone(c *ui.Context, p *palette) {
 			}
 		})
 		a.tabBar(c, p)
+		// What opens over the page, over the bar too.
+		a.sheet(c, p)
+		a.share(c, p)
+		a.nodeMenu(c, p)
+		a.appsSheet(c, p)
 	})
 }
 
@@ -470,9 +475,6 @@ func (a *App) phoneNodes(c *ui.Context, p *palette) {
 		a.v.nodeList.Key = func(i int) any { return nodes[i].ID }
 		ui.List(c, &a.v.nodeList, len(nodes), func(i int) { a.phoneNode(c, p, i) }).Grow(1).Padding(0, 0, 12)
 	})
-	a.sheet(c, p)
-	a.share(c, p)
-	a.nodeMenu(c, p)
 }
 
 // phoneNode is a node on a card: its name and server, its latency. A tap
@@ -547,11 +549,8 @@ func (a *App) nodeMenu(c *ui.Context, p *palette) {
 	}
 	_, _, bottom, _ := c.SafeArea()
 	open := a.v.menuOpen
-	ui.DialogBase(c, &open, func(backdrop, panel ui.Element) {
-		if panel.OverlayShortcut(0, ui.KeyBack) {
-			open = false
-		}
-		backdrop.Background(ui.RGBA(10, 10, 9, 0.32)).AlignItems(ui.Stretch).Justify(ui.End)
+	layer(c, "menu", 0.32, &open, func(backdrop, panel ui.Element) {
+		backdrop.AlignItems(ui.Stretch).Justify(ui.End)
 		panel.FillWidth().Padding(8, 12, bottom+12).Background(p.card).Radius(28, 28, 0, 0).
 			Transition(ui.ElementTransition{Animation: &ui.Snappy, Enter: &ui.Motion{Y: 280}, Exit: &ui.Motion{Y: 280}})
 		ui.Box(c).Size(36, 4).Radius(2).Background(p.rule).AlignSelf(ui.Center).Margin(0, 0, 16, 0)
@@ -914,7 +913,6 @@ func (a *App) phoneSettings(c *ui.Context, p *palette, s *profile.Settings, d *p
 			})
 		}
 	})
-	a.appsSheet(c, p)
 }
 
 // chevron is the mark at the end of a row that opens a page.

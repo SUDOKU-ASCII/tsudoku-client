@@ -463,11 +463,8 @@ func (a *App) appsSheet(c *ui.Context, p *palette) {
 	pk := a.v.apps
 	open := pk != nil
 	narrow := compact(c)
-	ui.DialogBase(c, &open, func(backdrop, panel ui.Element) {
-		if panel.OverlayShortcut(0, ui.KeyBack) { // Android's back, as Close
-			open = false
-		}
-		backdrop.Background(ui.RGBA(10, 10, 9, 0.24)).AlignItems(ui.End).Justify(ui.Start)
+	layer(c, "apps", 0.24, &open, func(backdrop, panel ui.Element) {
+		backdrop.AlignItems(ui.End).Justify(ui.Start)
 		sheet(c, p, panel, narrow)
 		top, _, bot, _ := c.SafeArea()
 		px, topPad := float32(28), max(top+18, 24)

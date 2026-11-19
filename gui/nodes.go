@@ -430,20 +430,51 @@ func (a *App) remove(id string) {
 	a.v.edit = nil
 }
 
+// layer is what opens over a page. On a phone it is a part of the page's
+// tree, drawn as cheaply as the page and closed by the window's back
+// (view); elsewhere, a dialog in the overlay. A tap on the backdrop
+// closes it.
+func layer(c *ui.Context, key string, dim float32, open *bool, fn func(backdrop, panel ui.Element)) {
+	if !compact(c) {
+		ui.DialogBase(c, open, func(backdrop, panel ui.Element) {
+			if panel.OverlayShortcut(0, ui.KeyBack) { // Android's back, as Escape
+				*open = false
+			}
+			backdrop.Background(ui.RGBA(10, 10, 9, dim))
+			fn(backdrop, panel)
+		})
+		return
+	}
+	if !*open {
+		return
+	}
+	// Over the system's bars too, as the overlay, the keyboard aside: the
+	// root keeps the page inside them.
+	top, right, foot, left := c.SafeArea()
+	if foot > 120 {
+		foot = 0
+	}
+	// The dim, on its own, fades in and out cheaply.
+	ui.Box(c.Key(key + ".dim")).Absolute().Left(-left).Top(-top).Right(-right).Bottom(-foot).Background(ui.RGBA(10, 10, 9, dim)).
+		Transition(ui.ElementTransition{Duration: 220 * time.Millisecond, Ease: ui.EaseOut, Enter: &ui.Motion{Opacity: 0}, Exit: &ui.Motion{Opacity: 0}})
+	back := ui.Box(c.Key(key)).Absolute().Left(-left).Top(-top).Right(-right).Bottom(-foot).Center()
+	if back.Clicked() {
+		*open = false
+	}
+	back.Children(func() {
+		panel := ui.Box(c).Role(ui.RoleDialog)
+		panel.Clicked() // a tap on it is not one on the backdrop
+		panel.Children(func() { fn(back, panel) })
+	})
+}
+
 // sheet is the editor, a sheet over the right of the window.
 func (a *App) sheet(c *ui.Context, p *palette) {
 	e := a.v.edit
 	open := e != nil
 	narrow := compact(c)
-	ui.DialogBase(c, &open, func(backdrop, panel ui.Element) {
-		if panel.OverlayShortcut(0, ui.KeyBack) { // Android's back, as Cancel
-			if e.deleting {
-				e.deleting = false
-			} else {
-				open = false
-			}
-		}
-		backdrop.Background(ui.RGBA(10, 10, 9, 0.24)).AlignItems(ui.End).Justify(ui.Start)
+	layer(c, "edit", 0.24, &open, func(backdrop, panel ui.Element) {
+		backdrop.AlignItems(ui.End).Justify(ui.Start)
 		sheet(c, p, panel, narrow)
 		bar := c.TitleBar()
 		top, _, bot, _ := c.SafeArea()
@@ -576,11 +607,7 @@ func (a *App) share(c *ui.Context, p *palette) {
 	if w > 0 && w-32 < pw {
 		pw = max(w-32, 260)
 	}
-	ui.DialogBase(c, &open, func(backdrop, panel ui.Element) {
-		if panel.OverlayShortcut(0, ui.KeyBack) { // Android's back, as Close
-			open = false
-		}
-		backdrop.Background(ui.RGBA(10, 10, 9, 0.32))
+	layer(c, "share", 0.32, &open, func(backdrop, panel ui.Element) {
 		panel.Width(pw).Padding(28).Gap(16)
 		if mobile { // a card, its shadow too much for a phone's frame
 			panel.Background(p.card).Radius(24)

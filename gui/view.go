@@ -122,16 +122,28 @@ func (a *App) view(c *ui.Context) {
 		go mygo.RunOnMain(vpn.FrameShown)
 	}
 	// Android's back goes back to the overview; only from there does it
-	// leave. What is open over a page takes it first, and closes: the
-	// window's shortcut stands by it, as mygo tells Android the back is
-	// the app's only for a shortcut of the window or the focus.
+	// leave. What is open over a page takes it first, and closes: on a
+	// phone it is in the page's tree (layer), and this closes it; on a
+	// tablet, a dialog, its own shortcut does, this standing by it, as
+	// mygo tells Android the back is the app's only for a shortcut of the
+	// window or the focus.
 	v := &a.v
 	over := v.edit != nil || v.qr != "" || v.apps != nil || v.menuOpen
 	if mobile && (v.page != pageOverview || over) {
 		c.OnWindowShortcut(0, ui.KeyBack, func() {
 			mygo.Haptics.Selection()
 			switch {
-			case over: // the overlay's own shortcut takes it
+			case over && !compact(c): // the dialog's own shortcut takes it
+			case v.edit != nil && v.edit.deleting:
+				v.edit.deleting = false
+			case v.edit != nil:
+				v.edit = nil
+			case v.qr != "":
+				v.qr = ""
+			case v.apps != nil:
+				v.apps = nil
+			case v.menuOpen:
+				v.menuOpen = false
 			case compact(c) && (v.page == pageRules || v.page == pageUsage):
 				a.goTo(pageSettings) // from a page of the settings, back to them
 			default:
