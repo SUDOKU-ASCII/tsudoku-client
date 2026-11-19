@@ -227,7 +227,8 @@ func (s *session) handle(c *core, ev *ctl.Event) (win, panel bool) {
 			}
 		}
 		s.a.tick()
-		return vis && (s.a.v.page == pageOverview || s.a.v.page == pageUsage && (du > 0 || dd > 0)), !s.a.suspended && s.a.panel != nil
+		// The phone's home draws on its clock's seconds (App.clock).
+		return vis && (s.a.v.page == pageOverview && !mobile || s.a.v.page == pageUsage && (du > 0 || dd > 0)), !s.a.suspended && s.a.panel != nil
 	case ev.Log != nil:
 		s.logs.push(*ev.Log)
 		s.logsLater(vis)

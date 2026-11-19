@@ -29,6 +29,10 @@ func (a *App) rulesPage(c *ui.Context, p *palette) {
 			if stacked {
 				padY = 18
 			}
+			if mobile {
+				ui.Text(c, msg).FontSize(14).TextColor(p.muted).Padding(18, 0)
+				return
+			}
 			slant(ui.Text(c, msg).Font(serif)).FontSize(22).TextColor(p.muted).Padding(padY, 0)
 		}
 		for i := range s.lists {
@@ -86,6 +90,17 @@ func (a *App) rulesPage(c *ui.Context, p *palette) {
 		}
 	}
 	pt, px, pb := pagePad(c)
+	if mobile {
+		ui.Scroll(c).Fill().Children(func() {
+			ui.Column(c).Padding(0, edge, 28).Children(func() {
+				caption(c, p, tr("Your rules")).Padding(4, 4, 8)
+				card(c, p).Padding(16).Gap(12).Children(editorBody)
+				caption(c, p, tr("Rule lists")).Padding(22, 4, 8)
+				card(c, p).Padding(0, 16).Dividers(1, p.faint).Children(lists)
+			})
+		})
+		return
+	}
 	if stacked {
 		ui.Scroll(c).Fill().Children(func() {
 			ui.Column(c).Padding(pt, px, max(pb, 28)).Children(func() {
@@ -113,7 +128,12 @@ func (a *App) rulesPage(c *ui.Context, p *palette) {
 }
 
 func listRow(c *ui.Context, p *palette, s *session, l *ctl.List, showAction bool) {
-	row := ui.Row(c).Padding(14, 4).Gap(16).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(p.rule)
+	row := ui.Row(c).Padding(14, 4).Gap(16).AlignItems(ui.Center)
+	if mobile { // on a card, between lines of its own
+		row.Padding(14, 0)
+	} else {
+		row.BorderWidth(0, 0, 1, 0).BorderColor(p.rule)
+	}
 	if !l.Heeded {
 		row.Opacity(0.45)
 	}

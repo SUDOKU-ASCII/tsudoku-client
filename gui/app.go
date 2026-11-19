@@ -37,6 +37,7 @@ type App struct {
 	// Until uncover, on Android, the frames tell the host's cover that Go
 	// drew: the first after a start or resume may come before the surface.
 	uncover, nudged time.Time
+	ticking         bool // the home's clock waits for its next second
 	quitting        bool
 	again           bool // the settings changed while a core started: restart it once ready
 
@@ -454,7 +455,7 @@ func (a *App) stopped() {
 // tick is a second of traffic.
 func (a *App) tick() {
 	if !a.suspended && a.win != nil && a.win.IsVisible() {
-		if a.v.page == pageOverview {
+		if a.v.page == pageOverview && !mobile { // the phone shows no puzzle
 			a.v.puzzle.step()
 		}
 		if a.v.page == pageConns {

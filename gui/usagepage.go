@@ -38,13 +38,21 @@ func (a *App) usagePage(c *ui.Context, p *palette) {
 
 	pt, upx, pb := pagePad(c)
 	narrow := compact(c)
+	if mobile && narrow {
+		pt, upx = 0, edge
+	}
 	ui.Column(c).Fill().Padding(pt, upx, pb).Children(func() {
-		pageHead(c, p, pageUsage, func() {
-			if u, ok := choice(c, p, "span", v.usage, tr("24 hours"), tr("30 days")); ok {
+		pick := func(u int, ok bool) {
+			if ok {
 				v.usage = u
 				v.usagePinned = false
 			}
-		})
+		}
+		if mobile {
+			ui.Box(c).Padding(0, 0, 12).Children(func() { pick(seg(c, p, "span", v.usage, tr("24 hours"), tr("30 days"))) })
+		} else {
+			pageHead(c, p, pageUsage, func() { pick(choice(c, p, "span", v.usage, tr("24 hours"), tr("30 days"))) })
+		}
 		dn, du := size(down)
 		un, uu := size(up)
 		an, au := size((up + down) / uint64(len(bars)))
@@ -56,7 +64,18 @@ func (a *App) usagePage(c *ui.Context, p *palette) {
 		if peak > 0 {
 			when = a.barTime(at(busiest))
 		}
-		if narrow {
+		if mobile {
+			ui.Column(c).Gap(12).Children(func() {
+				ui.Row(c).Gap(12).Children(func() {
+					tile(c, p, tr("Downloaded"), dn, du)
+					tile(c, p, tr("Uploaded"), un, uu)
+				})
+				ui.Row(c).Gap(12).Children(func() {
+					tile(c, p, per, an, au)
+					tile(c, p, tr("Busiest"), when, "")
+				})
+			})
+		} else if narrow {
 			cell := func(name, n, u string, pad float32) {
 				ui.Column(c).Grow(1).Basis(0).Gap(6).Padding(12, 0, 12, pad).Children(func() {
 					label(c, name).TextColor(p.muted)

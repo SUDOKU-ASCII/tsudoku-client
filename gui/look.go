@@ -63,13 +63,14 @@ var icon = func() map[string]*ui.SVG {
 
 // palette is the colors beyond the theme's.
 type palette struct {
-	paper, sheet, ink, muted, faint, rule, accent, danger ui.Color
+	paper, sheet, card, ink, muted, faint, rule, accent, danger ui.Color
 }
 
 var (
 	lightPalette = palette{
 		paper:  ui.Hex("#F4F2EC"),
 		sheet:  ui.Hex("#EAE7DF"),
+		card:   ui.Hex("#FCFBF8"),
 		ink:    ui.Hex("#121211"),
 		muted:  ui.Hex("#74726B"),
 		faint:  ui.RGBA(18, 18, 17, 0.08),
@@ -80,6 +81,7 @@ var (
 	darkPalette = palette{
 		paper:  ui.Hex("#22211E"),
 		sheet:  ui.Hex("#2C2B27"),
+		card:   ui.Hex("#2B2A26"),
 		ink:    ui.Hex("#EDEBE5"),
 		muted:  ui.Hex("#9B998F"),
 		faint:  ui.RGBA(237, 235, 229, 0.07),
