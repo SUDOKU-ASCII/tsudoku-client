@@ -604,57 +604,41 @@ func (e *engine) setQuiet(q bool, c *ctl.Conn) {
 	e.quietCh <- q
 }
 
-// report sends the traffic every second while watched, and while quiet
-// wakes only on the hour to keep the hourly usage whole if bytes moved.
+// report sends the traffic every second while watched. While quiet it
+// keeps each second's, the last few minutes of them, for the window's
+// chart when it shows again, and sends only on the hour, to keep the
+// hourly usage whole if bytes moved.
 func (e *engine) report(c *ctl.Conn) {
-	var tick *time.Ticker
-	var hour *time.Timer
-	stopAll := func() {
-		if tick != nil {
-			tick.Stop()
-			tick = nil
-		}
-		if hour != nil {
-			hour.Stop()
-			hour = nil
-		}
-	}
-	defer stopAll()
-
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
+	var held [heldSeconds][2]uint64
+	n, next := 0, 0 // held, and where the next goes
 	quiet := false
-	arm := func() {
-		stopAll()
-		if quiet {
-			now := time.Now()
-			hour = time.NewTimer(now.Truncate(time.Hour).Add(time.Hour).Sub(now) + 50*time.Millisecond)
-		} else {
-			tick = time.NewTicker(time.Second)
-		}
-	}
-	arm()
+	hour := time.Now().Hour()
 
-	up, down := e.totals()
-	send := func(onlyMoved bool) bool {
+	up, down := e.totals() // as last sent
+	lu, ld := up, down     // as last held
+	send := func() bool {
 		u, d := e.totals()
-		if onlyMoved && u == up && d == down {
-			return true
+		t := &ctl.Traffic{Up: u - up, Down: d - down, UpTotal: u, DownTotal: d}
+		if n > 0 {
+			t.Seconds = make([][2]uint64, 0, n)
+			for i := range n {
+				t.Seconds = append(t.Seconds, held[(next-n+i+heldSeconds)%heldSeconds])
+			}
+			if u != lu || d != ld { // the moment since the last second
+				t.Seconds = append(t.Seconds, [2]uint64{u - lu, d - ld})
+			}
+			n = 0
 		}
-		if c.Send(ctl.Event{Traffic: &ctl.Traffic{Up: u - up, Down: d - down, UpTotal: u, DownTotal: d}}) != nil {
+		if c.Send(ctl.Event{Traffic: t}) != nil {
 			return false
 		}
-		up, down = u, d
+		up, down, lu, ld = u, d, u, d
 		return true
 	}
 
 	for {
-		var tc <-chan time.Time
-		var hc <-chan time.Time
-		if tick != nil {
-			tc = tick.C
-		}
-		if hour != nil {
-			hc = hour.C
-		}
 		select {
 		case <-e.ctx.Done():
 			return
@@ -663,22 +647,33 @@ func (e *engine) report(c *ctl.Conn) {
 				continue
 			}
 			quiet = q
-			arm()
-			if !quiet && !send(false) {
+			if !quiet && !send() {
 				return
 			}
-		case <-tc:
-			if !send(false) {
-				return
+		case now := <-tick.C:
+			if !quiet {
+				if !send() {
+					return
+				}
+				continue
 			}
-		case <-hc:
-			if !send(true) {
-				return
+			u, d := e.totals()
+			held[next] = [2]uint64{u - lu, d - ld}
+			next, n = (next+1)%heldSeconds, min(n+1, heldSeconds)
+			lu, ld = u, d
+			if h := now.Hour(); h != hour {
+				hour = h
+				if (u != up || d != down) && !send() {
+					return
+				}
 			}
-			arm()
 		}
 	}
 }
+
+// heldSeconds is how many seconds of traffic the core keeps while quiet:
+// those of the window's chart.
+const heldSeconds = 300
 
 // conns lists the open connections, oldest first.
 func (e *engine) conns() []ctl.Connection {

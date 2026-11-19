@@ -468,13 +468,7 @@ func (a *App) appsSheet(c *ui.Context, p *palette) {
 			open = false
 		}
 		backdrop.Background(ui.RGBA(10, 10, 9, 0.24)).AlignItems(ui.End).Justify(ui.Start)
-		if narrow {
-			panel.FillWidth().FillHeight().Background(p.paper)
-		} else {
-			panel.Width(480).FillHeight().Background(p.paper).BorderWidth(0, 0, 0, 1).BorderColor(p.rule).
-				Shadow(-12, 0, 48, 0, ui.RGBA(0, 0, 0, 0.14))
-		}
-		panel.Transition(ui.ElementTransition{Animation: &ui.Smooth, Enter: &ui.Motion{X: 48, Opacity: 0}, Exit: &ui.Motion{X: 48, Opacity: 0}})
+		sheet(c, p, panel, narrow)
 		top, _, bot, _ := c.SafeArea()
 		px, topPad := float32(28), max(top+18, 24)
 		if narrow {

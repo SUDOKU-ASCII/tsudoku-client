@@ -12,6 +12,8 @@ github.com/ebitengine/purego v0.11.1 h1:2zpWRSQNVKN4eKsKO9eM1ILDgWfYMY9GwqRmK6Xe
 github.com/ebitengine/purego v0.11.1/go.mod h1:DCHPP08djqhNSoTfImcnHYQRZmd0qhakvrozqaEYhGQ=
 github.com/egoist/mygo v0.10.1-0.20261118120350-3aab9bbc1faa h1:IStWk2ZuSu8Ltm60PaLRA5luaSj2hnOeLRtI0EOQlzI=
 github.com/egoist/mygo v0.10.1-0.20261118120350-3aab9bbc1faa/go.mod h1:Hw9sxdSQ4tHuehHw5Q6alR1qTS8kgv3oSFxEejg+7qo=
+github.com/egoist/mygo v0.10.1-0.20261118144353-c852059bdf63 h1:5g9Lm608dVppNPcjCn1mgTwTxqCLoBD8Kj1QXMPCUcc=
+github.com/egoist/mygo v0.10.1-0.20261118144353-c852059bdf63/go.mod h1:Hw9sxdSQ4tHuehHw5Q6alR1qTS8kgv3oSFxEejg+7qo=
 github.com/florianl/go-nfqueue/v2 v2.1.0 h1:Fywt30TY/evxyDySpXjxQ1jsRW7nQbLpOhELqpr4068=
 github.com/florianl/go-nfqueue/v2 v2.1.0/go.mod h1:8PKUM5rYoVFO5IZV1bifx4/b0jHAglKkHXr9PRwzi4Y=
 github.com/fsnotify/fsnotify v1.9.0 h1:2Ml+OJNzbYCTzsxtv8vKSFD9PbJjmhYF14k/jKC7S9k=

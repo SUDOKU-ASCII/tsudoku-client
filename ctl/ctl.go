@@ -78,6 +78,9 @@ type Traffic struct {
 	Down      uint64 `json:"down"`
 	UpTotal   uint64 `json:"upTotal"`
 	DownTotal uint64 `json:"downTotal"`
+	// Seconds are the bytes of each second held back while quiet, up and
+	// down, the oldest first: Up and Down are then their sum.
+	Seconds [][2]uint64 `json:"seconds,omitempty"`
 }
 
 // Connection is an open connection.

@@ -214,7 +214,13 @@ func (s *session) handle(c *core, ev *ctl.Event) (win, panel bool) {
 		c.upTotal, c.downTotal = t.UpTotal, t.DownTotal
 		s.up += du
 		s.down += dd
-		s.rate.push(sample{float32(t.Up), float32(t.Down)})
+		if len(t.Seconds) > 0 { // held while quiet, the chart's all the same
+			for _, x := range t.Seconds {
+				s.rate.push(sample{float32(x[0]), float32(x[1])})
+			}
+		} else {
+			s.rate.push(sample{float32(t.Up), float32(t.Down)})
+		}
 		now := time.Now()
 		s.at = now
 		wasDirty := s.a.usage.dirty

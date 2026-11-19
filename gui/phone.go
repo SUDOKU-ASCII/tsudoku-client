@@ -369,14 +369,14 @@ func (a *App) homeTraffic(c *ui.Context, p *palette) {
 		phoneSpeed(c, p, "arrow-down", float64(cur.down), p.ink)
 		phoneSpeed(c, p, "arrow-up", float64(cur.up), p.accent)
 	})
-	box := ui.Box(c).Grow(1).Margin(12, 0, 0, 0).Cache()
+	box := ui.Box(c).Grow(1).Margin(14, 0, 0, 0).Cache()
 	peak := float32(0)
-	for i := range chartSpan {
+	for i := range span {
 		v := s.rate.last(i)
 		peak = max(peak, v.up, v.down)
 	}
-	top := 1.15 * max(peak, 4<<10)
-	box.Draw(func(pt *ui.Painter, r ui.Rect) { a.drawArea(pt, r, p, top) })
+	top := box.AnimateTo("top", 3*step(peak/3), ui.Smooth)
+	box.Draw(func(pt *ui.Painter, r ui.Rect) { a.dots(pt, r, p, top) })
 }
 
 func phoneSpeed(c *ui.Context, p *palette, ic string, v float64, col ui.Color) {
@@ -386,47 +386,6 @@ func phoneSpeed(c *ui.Context, p *palette, ic string, v float64, col ui.Color) {
 		ui.Text(c, n).FontSize(17).FontWeight(600).FontFeatures("tnum").NoWrap()
 		ui.Text(c, u).FontSize(11).TextColor(p.muted).NoWrap()
 	})
-}
-
-// chartSpan is the seconds the home's chart shows.
-const chartSpan = 60
-
-// drawArea draws the last minute's speeds as two soft areas, download in
-// ink and upload in the accent over it.
-func (a *App) drawArea(pt *ui.Painter, r ui.Rect, p *palette, top float32) {
-	pt.Line(r.X, r.Y+r.H-0.5, r.X+r.W, r.Y+r.H-0.5, 1, p.faint)
-	n := min(a.ses.rate.n, chartSpan)
-	if n < 2 {
-		return
-	}
-	dx := r.W / (chartSpan - 1)
-	y := func(v float32) float32 { return r.Y + r.H - min(v/top, 1)*r.H }
-	for _, up := range [...]bool{false, true} {
-		col := p.ink
-		if up {
-			col = p.accent
-		}
-		line, fill := &ui.Path{}, &ui.Path{}
-		x0 := r.X + r.W - float32(n-1)*dx
-		fill.MoveTo(x0, r.Y+r.H)
-		for i := n - 1; i >= 0; i-- {
-			v := a.ses.rate.last(i)
-			val := v.down
-			if up {
-				val = v.up
-			}
-			x, yy := r.X+r.W-float32(i)*dx, y(val)
-			if i == n-1 {
-				line.MoveTo(x, yy)
-			} else {
-				line.LineTo(x, yy)
-			}
-			fill.LineTo(x, yy)
-		}
-		fill.LineTo(r.X+r.W, r.Y+r.H).Close()
-		pt.FillPathGradient(fill, ui.LinearGradient{From: col.Alpha(0.16), To: col.Alpha(0), Angle: 180})
-		pt.StrokePath(line.Join(ui.RoundJoin), 1.6, col)
-	}
 }
 
 // homeStats are the session's figures, four tiles.

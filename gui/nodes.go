@@ -444,13 +444,7 @@ func (a *App) sheet(c *ui.Context, p *palette) {
 			}
 		}
 		backdrop.Background(ui.RGBA(10, 10, 9, 0.24)).AlignItems(ui.End).Justify(ui.Start)
-		if narrow {
-			panel.FillWidth().FillHeight().Background(p.paper)
-		} else {
-			panel.Width(480).FillHeight().Background(p.paper).BorderWidth(0, 0, 0, 1).BorderColor(p.rule).
-				Shadow(-12, 0, 48, 0, ui.RGBA(0, 0, 0, 0.14))
-		}
-		panel.Transition(ui.ElementTransition{Animation: &ui.Smooth, Enter: &ui.Motion{X: 48, Opacity: 0}, Exit: &ui.Motion{X: 48, Opacity: 0}})
+		sheet(c, p, panel, narrow)
 		bar := c.TitleBar()
 		top, _, bot, _ := c.SafeArea()
 		px, topPad := float32(32), max(bar.Height, 28)+8
@@ -587,9 +581,13 @@ func (a *App) share(c *ui.Context, p *palette) {
 			open = false
 		}
 		backdrop.Background(ui.RGBA(10, 10, 9, 0.32))
-		panel.Width(pw).Padding(28).Gap(16).Background(p.paper).Border(1, p.rule).Radius(10).
-			Shadow(0, 24, 64, 0, ui.RGBA(0, 0, 0, 0.22)).
-			Transition(ui.ElementTransition{Animation: &ui.Snappy, Enter: &ui.Motion{Scale: 0.96, Opacity: 0}, Exit: &ui.Motion{Scale: 0.98, Opacity: 0}})
+		panel.Width(pw).Padding(28).Gap(16)
+		if mobile { // a card, its shadow too much for a phone's frame
+			panel.Background(p.card).Radius(24)
+		} else {
+			panel.Background(p.paper).Border(1, p.rule).Radius(10).Shadow(0, 24, 64, 0, ui.RGBA(0, 0, 0, 0.22))
+		}
+		panel.Transition(ui.ElementTransition{Animation: &ui.Snappy, Enter: &ui.Motion{Scale: 0.96, Opacity: 0}, Exit: &ui.Motion{Scale: 0.98, Opacity: 0}})
 		link := n.Config.Link(n.Name)
 		label(c, tr("Share")).TextColor(p.muted)
 		display(c, n.Name, 32).SingleLine()
@@ -733,4 +731,19 @@ func b2f(b bool) float32 {
 		return 1
 	}
 	return 0
+}
+
+// sheet makes panel a page over the window's right side: on a phone all of
+// it, sliding in whole, as a page pushed; it stays opaque as it moves, which
+// a phone's frame draws without a layer.
+func sheet(c *ui.Context, p *palette, panel ui.Element, narrow bool) {
+	if narrow {
+		w, _ := c.Size()
+		panel.FillWidth().FillHeight().Background(p.paper).
+			Transition(ui.ElementTransition{Duration: 280 * time.Millisecond, Ease: ui.EaseOut, Enter: &ui.Motion{X: w}, Exit: &ui.Motion{X: w}})
+		return
+	}
+	panel.Width(480).FillHeight().Background(p.paper).BorderWidth(0, 0, 0, 1).BorderColor(p.rule).
+		Shadow(-12, 0, 48, 0, ui.RGBA(0, 0, 0, 0.14)).
+		Transition(ui.ElementTransition{Animation: &ui.Smooth, Enter: &ui.Motion{X: 48, Opacity: 0}, Exit: &ui.Motion{X: 48, Opacity: 0}})
 }
