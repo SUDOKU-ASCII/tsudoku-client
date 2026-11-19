@@ -101,8 +101,17 @@ need NSIS (`makensis`); without it, mygo builds the executable only.
 Android builds need Java 17 and an Android SDK (`ANDROID_HOME`) with API 36
 and an NDK.
 
-A tag `v*` that matches the version in `mygo.json` builds every platform
-in GitHub Actions into a draft release, with SHA-256 sums. The workflows
+A tag `v*` that matches the version in `mygo.json` builds the Windows,
+Linux and Android apps in GitHub Actions into a draft release, with
+SHA-256 sums; the sums wait for the macOS app, built on a Mac and
+uploaded to the draft by hand, which publishes it once all are up:
+
+```sh
+make app PLATFORMS=darwin/universal
+gh release upload v1.0.0-rc10 build/darwin-universal/*.dmg
+```
+
+The workflows
 read the private tsudoku module with the secret `TSUDOKU_TOKEN`, a token
 that can read its contents; if `ANDROID_KEYSTORE` (base64) and
 `ANDROID_KEYSTORE_PASSWORD` (and optionally `ANDROID_KEY_ALIAS`, default

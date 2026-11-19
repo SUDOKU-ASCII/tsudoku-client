@@ -1,10 +1,12 @@
 name: release
 
-# On a tag v*, as mygo.json's version, of a commit ci has passed: build the
-# apps of each platform, on runners of their own, into a release with their
-# SHA-256 sums, a draft until all are up; a pre-release if the tag has a
-# suffix, as v0.2.0-rc1. Desktop apps are not signed (macOS's ad hoc); the
-# Android APK is signed with ANDROID_KEYSTORE if set, else the debug key.
+# On a tag v*, as mygo.json's version: build the apps of Windows, Linux and
+# Android, on runners of their own, into a release with their SHA-256 sums,
+# a draft until all are up; a pre-release if the tag has a suffix, as
+# v0.2.0-rc1. The macOS app is built by hand on a Mac, as the README says,
+# and uploaded to the draft before its sums: they wait for it. Desktop apps
+# are not signed (macOS's ad hoc); the Android APK is signed with
+# ANDROID_KEYSTORE if set, else the debug key.
 on:
   push:
     tags: ["v*"]
@@ -39,7 +41,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: macOS, os: macos-latest, platforms: darwin/universal }
           - { name: Windows, os: ubuntu-latest, platforms: windows/amd64 windows/arm64 }
           - { name: Linux, os: ubuntu-latest, platforms: linux/amd64 linux/arm64 }
           - { name: Android, os: ubuntu-latest, platforms: android/arm64 }
@@ -84,8 +85,13 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # The macOS app comes from a Mac, after the tag: wait for it, as
+          # a release without it is not one to show.
+          have() { gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name'; }
+          for _ in $(seq 80); do have | grep -q '\.dmg$' && break; sleep 30; done
           mkdir dist && cd dist
           gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --skip-existing
+          test -n "$(ls ./*.dmg 2>/dev/null)"
           rm -f SHA256SUMS
           sha256sum * > SHA256SUMS
           gh release upload "$GITHUB_REF_NAME" SHA256SUMS --repo "$GITHUB_REPOSITORY" --clobber

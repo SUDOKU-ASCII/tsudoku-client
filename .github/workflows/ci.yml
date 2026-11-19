@@ -1,12 +1,13 @@
 name: ci
 
-# The tests on each desktop platform, and an Android build check.
+# The tests on Linux and Windows, and an Android build check: a pull
+# request's, and the deps update's. macOS is not here: GitHub's runners for
+# it are slow to come by, and its app is built by hand (README, Build).
 # TSUDOKU_TOKEN is a secret that reads the private SUDOKU-ASCII/tsudoku: a
 # fine-grained token, its contents read only.
 on:
-  push:
   pull_request:
-  workflow_call: # by release before it builds, and by deps before it commits
+  workflow_call: # by deps before it commits its update
     inputs:
       deps:
         description: artifact holding the go.mod and go.sum to test
@@ -25,7 +26,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
