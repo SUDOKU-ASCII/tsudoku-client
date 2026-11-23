@@ -67,9 +67,11 @@ func Decode(b []byte) (Config, error) {
 // strings, the bare string, and the node's name as the fragment.
 //
 //	tsudoku://SERVER-KEY:PRIVATE-KEY@example.com:443?udp=off#Tokyo
+//
+// A sudoku:// link is the same link.
 func ParseLink(s string) (cfg Config, name string, err error) {
 	u, err := url.Parse(strings.TrimSpace(s))
-	if err != nil || u.Scheme != "tsudoku" || u.User == nil {
+	if err != nil || !IsScheme(u.Scheme) || u.User == nil {
 		return Config{}, "", errors.New("not a tsudoku://SERVER-KEY:PRIVATE-KEY@HOST:PORT link")
 	}
 	priv, _ := u.User.Password()
@@ -87,6 +89,20 @@ func ParseLink(s string) (cfg Config, name string, err error) {
 	b, _ := json.Marshal(m)
 	cfg, err = Decode(b)
 	return cfg, u.Fragment, err
+}
+
+// Schemes are those of a link, which the app opens: tsudoku, and sudoku,
+// which means the same.
+var Schemes = []string{"tsudoku", "sudoku"}
+
+// IsScheme reports whether s is a link's scheme, in any case.
+func IsScheme(s string) bool {
+	for _, x := range Schemes {
+		if strings.EqualFold(s, x) {
+			return true
+		}
+	}
+	return false
 }
 
 // Link returns the link of cfg, named name. What only this computer

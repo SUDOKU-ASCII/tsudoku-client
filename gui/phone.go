@@ -118,7 +118,7 @@ func card(c *ui.Context, p *palette) ui.Element {
 // a pill, hidden while the keyboard is up.
 func (a *App) tabBar(c *ui.Context, p *palette) {
 	_, _, bottom, _ := c.SafeArea()
-	if bottom > 120 {
+	if bottom > keyboardUp {
 		return
 	}
 	cur := tabOf(a.v.page)
@@ -547,7 +547,7 @@ func (a *App) nodeMenu(c *ui.Context, p *palette) {
 		a.v.menuOpen = false
 		return
 	}
-	_, _, bottom, _ := c.SafeArea()
+	bottom := layerFoot(c)
 	open := a.v.menuOpen
 	layer(c, "menu", 0.32, &open, func(backdrop, panel ui.Element) {
 		backdrop.AlignItems(ui.Stretch).Justify(ui.End)

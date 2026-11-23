@@ -447,3 +447,56 @@ func TestTablet(t *testing.T) {
 		}
 	}
 }
+
+// With the keyboard up, the phone's editor keeps its fields in sight
+// between its head and its foot, the foot above the keyboard.
+func TestPhoneEditKeyboard(t *testing.T) {
+	oldMobile := mobile
+	mobile = true
+	defer func() { mobile = oldMobile }()
+
+	const w, h, kb = 390, 844, 330
+	a := fakeApp(running)
+	a.v.page = pageNodes
+	a.v.edit = newEditor(&a.st.Nodes[0])
+	tt := ui.NewTesterWith(a.view, w, h, ui.TesterOptions{})
+	tt.SetInsets(44, 0, kb, 0)
+	tt.Frame()
+	tt.Advance(time.Second)
+	tt.Frame()
+	if dir := os.Getenv("SNAP"); dir != "" {
+		f, _ := os.Create(dir + "/phone-edit-keyboard.png")
+		png.Encode(f, tt.Image())
+		f.Close()
+	}
+	name, ok := tt.Access(tr("Name"))
+	if !ok || name.Bounds.H <= 0 {
+		t.Fatalf("the Name field's label is out of sight: %+v", name.Bounds)
+	}
+	save, ok := tt.Access(tr("Save"))
+	if !ok || save.Bounds.H <= 0 || save.Bounds.Y+save.Bounds.H > h-kb {
+		t.Fatalf("Save is not above the keyboard: %+v", save.Bounds)
+	}
+	if save.Bounds.Y-(name.Bounds.Y+name.Bounds.H) < 120 {
+		t.Fatalf("no room for the fields: Name at %+v, Save at %+v", name.Bounds, save.Bounds)
+	}
+}
+
+// The phone's interface is built where a phone is held upright; the
+// desktop's, which the traffic redraws, on a tablet.
+func TestPhoneOrTablet(t *testing.T) {
+	oldMobile := mobile
+	mobile = true
+	defer func() { mobile = oldMobile }()
+	for _, sz := range []struct {
+		w, h  int
+		phone bool
+	}{{390, 844, true}, {768, 1024, false}, {1180, 820, false}, {844, 390, false}} {
+		a := fakeApp(running)
+		tt := ui.NewTesterWith(a.view, sz.w, sz.h, ui.TesterOptions{})
+		tt.Frame()
+		if a.v.phone != sz.phone {
+			t.Errorf("%dx%d: phone %v, want %v", sz.w, sz.h, a.v.phone, sz.phone)
+		}
+	}
+}

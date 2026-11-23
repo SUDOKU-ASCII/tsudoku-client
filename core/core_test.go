@@ -398,3 +398,61 @@ func TestQuiet(t *testing.T) {
 		}
 	}
 }
+
+// Quiet and idle, the core looks less often, but the seconds it holds for
+// the chart still count every second that passed.
+func TestQuietSecondsWhole(t *testing.T) {
+	if testing.Short() {
+		t.Skip("waits for the core to slow its looks")
+	}
+	l, err := ctl.Listen()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	tok := ctl.Token()
+	go Serve(l.Addr(), tok)
+	c, err := l.Accept(tok, time.Now().Add(5*time.Second), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	st := &ctl.Start{Config: profile.Defaults()}
+	st.Config.Server = "127.0.0.1:1"
+	_, st.Config.ServerKey = session.GenerateKey()
+	st.Config.PrivateKey, _ = session.GenerateKey()
+	if err := c.Send(st); err != nil {
+		t.Fatal(err)
+	}
+	var ev ctl.Event
+	for ev.Ready == nil {
+		if err := c.Recv(&ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	q := true
+	if err := c.Send(ctl.Command{Quiet: &q}); err != nil {
+		t.Fatal(err)
+	}
+	quiet := time.Now()
+	time.Sleep(stillEvery + time.Duration(stillLooks+2)*time.Second) // slowed, mid look
+	q = false
+	if err := c.Send(ctl.Command{Quiet: &q}); err != nil {
+		t.Fatal(err)
+	}
+	away := time.Since(quiet)
+	for {
+		ev = ctl.Event{}
+		if err := c.Recv(&ev); err != nil {
+			t.Fatal(err)
+		}
+		if ev.Traffic != nil && len(ev.Traffic.Seconds) > 0 {
+			break
+		}
+	}
+	// A tick may have sent just as Quiet came: a second either way.
+	if got, want := len(ev.Traffic.Seconds), int(away/time.Second); got < want-1 || got > want+1 {
+		t.Fatalf("held %d seconds over %v away", got, away)
+	}
+}

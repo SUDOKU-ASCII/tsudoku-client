@@ -20,5 +20,3 @@ func OnTileToggle(func()) func()        { return func() {} }
 func OnAlwaysOnConnect(func()) func()   { return func() {} }
 func InstalledApps() ([]AppInfo, error) { return nil, nil }
 func SyncUIState(UIState)               {}
-func SetTheme(string)                   {}
-func FrameShown()                       {}

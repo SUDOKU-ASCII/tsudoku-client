@@ -2,7 +2,6 @@ package dev.mygo
 
 import android.Manifest
 import android.app.Activity
-import android.app.Application
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -13,7 +12,6 @@ import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
-import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -26,19 +24,10 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.net.VpnService
 import android.os.Build
-import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
-import android.view.Choreographer
-import android.view.Display
-import android.view.Surface
-import android.view.SurfaceHolder
-import android.view.SurfaceView
-import android.view.View
-import android.view.ViewGroup
-import android.widget.FrameLayout
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.IconCompat
@@ -51,15 +40,11 @@ import java.util.Locale
 
 class VpnPlugin : MyGoPlugin {
     init {
-        Handler(Looper.getMainLooper()).post {
-            NetworkMonitor.start(PluginHost.context)
-            ResumeCover.install(PluginHost.context)
-        }
+        Handler(Looper.getMainLooper()).post { NetworkMonitor.start(PluginHost.context) }
     }
 
     override fun call(method: String, args: JSONObject, reply: PluginReply) {
         NetworkMonitor.start(PluginHost.context)
-        ResumeCover.install(PluginHost.context)
         when (method) {
             "prepare" -> {
                 val intent = VpnService.prepare(PluginHost.context)
@@ -152,14 +137,6 @@ class VpnPlugin : MyGoPlugin {
             "drainPending" -> {
                 val out = VpnBridge.drain()
                 reply.success(out)
-            }
-            "setTheme" -> {
-                ResumeCover.setTheme(args.optString("theme", ""))
-                reply.success(null)
-            }
-            "frameShown" -> {
-                ResumeCover.frameShown()
-                reply.success(null)
             }
             else -> reply.failure(PluginFailure("NoMethod", method))
         }
@@ -334,149 +311,6 @@ internal object AppCatalog {
         cacheKey = key
         cached = arr
         return arr
-    }
-}
-
-/**
- * Covers SurfaceView's empty buffer across stop/start transitions so returning
- * from background shows the app's paper tone instead of a black hole-punch
- * while EGL and shaders warm up.
- */
-internal object ResumeCover : Application.ActivityLifecycleCallbacks {
-    private var installed = false
-    private var stopped = false
-    private var cold = false // the window is new: Go takes longer to draw
-    private var themePref = ""
-    private var cover: View? = null
-    private var shows = 0 // each show; a hide meant for one before it does not lift it
-    private val handler = Handler(Looper.getMainLooper())
-    private val fallbackHide = Runnable { hide() }
-
-    fun install(context: Context) {
-        if (installed) return
-        val app = context.applicationContext as? Application ?: return
-        installed = true
-        app.registerActivityLifecycleCallbacks(this)
-        val a = HostImpl.activity ?: return // it came before the callbacks
-        Smooth.apply(a)
-        if (a is MyGoActivity && !HostImpl.drew) {
-            show(a)
-            handler.postDelayed(fallbackHide, 4000)
-        }
-    }
-
-    fun setTheme(pref: String) {
-        themePref = pref
-        val ctx = HostImpl.activity ?: PluginHost.context
-        cover?.setBackgroundColor(paperColor(ctx))
-    }
-
-    fun frameShown() {
-        handler.post { lift() } // on the main thread, which Choreographer needs
-    }
-
-    private fun lift() {
-        val v = cover ?: return
-        if (v.visibility != View.VISIBLE) return
-        // A frame before the surface was made drew nothing: Go tells again.
-        if (!surfaceReady(v.rootView)) return
-        handler.removeCallbacks(fallbackHide)
-        val n = shows
-        // A vsync and a UI turn, for SurfaceFlinger to latch Go's buffer first.
-        Choreographer.getInstance().postFrameCallback { v.post { if (n == shows) hide() } }
-    }
-
-    private fun surfaceReady(v: View): Boolean = when (v) {
-        is SurfaceView -> v.isShown && v.width > 0 && v.holder.surface.isValid
-        is ViewGroup -> (0 until v.childCount).any { surfaceReady(v.getChildAt(it)) }
-        else -> false
-    }
-
-    private fun paperColor(ctx: Context): Int {
-        val dark = when (themePref) {
-            "dark" -> true
-            "light" -> false
-            else -> (ctx.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-        }
-        return if (dark) Color.parseColor("#22211E") else Color.parseColor("#F4F2EC")
-    }
-
-    private fun ensureCover(a: Activity): View? {
-        val content = a.findViewById<FrameLayout>(android.R.id.content) ?: return null
-        var v = cover
-        if (v == null || v.context !== a) {
-            (v?.parent as? ViewGroup)?.removeView(v)
-            v = View(a).apply {
-                isClickable = false
-                isFocusable = false
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                visibility = View.GONE
-            }
-            cover = v
-        }
-        if (v.parent !== content) {
-            (v.parent as? ViewGroup)?.removeView(v)
-            content.addView(v, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-        }
-        val paper = paperColor(a)
-        v.setBackgroundColor(paper)
-        a.window.decorView.setBackgroundColor(paper) // not the theme's black, at the edges
-        v.bringToFront()
-        return v
-    }
-
-    private fun show(a: Activity) {
-        handler.removeCallbacks(fallbackHide)
-        shows++
-        ensureCover(a)?.visibility = View.VISIBLE
-    }
-
-    private fun hide() {
-        handler.removeCallbacks(fallbackHide)
-        cover?.visibility = View.GONE
-    }
-
-    override fun onActivityCreated(a: Activity, savedInstanceState: Bundle?) {
-        if (a !is MyGoActivity) return
-        // Every window is covered until Go has drawn in it: the splash
-        // holds only the first of a process, and lets go a frame early.
-        stopped = true
-        cold = true
-        Smooth.apply(a)
-    }
-
-    override fun onActivityStarted(a: Activity) {
-        if (a !is MyGoActivity) return
-        if (stopped) {
-            stopped = false
-            show(a)
-            // Exit background mode before SurfaceCreated/Choreographer so the first VSYNC draws.
-            Go.ask(Event.background(false))
-            handler.postDelayed(fallbackHide, if (cold) 4000 else 1500)
-            cold = false
-        }
-    }
-
-    override fun onActivityResumed(a: Activity) {
-        if (a is MyGoActivity) Smooth.apply(a)
-    }
-    override fun onActivityPaused(a: Activity) {}
-
-    override fun onActivityStopped(a: Activity) {
-        if (a !is MyGoActivity) return
-        stopped = true
-        show(a)
-    }
-
-    override fun onActivitySaveInstanceState(a: Activity, outState: Bundle) {}
-
-    override fun onActivityDestroyed(a: Activity) {
-        if (a !is MyGoActivity) return
-        handler.removeCallbacks(fallbackHide)
-        if (cover?.context === a) {
-            (cover?.parent as? ViewGroup)?.removeView(cover)
-            cover = null
-        }
     }
 }
 
@@ -955,61 +789,5 @@ class TsudokuTileService : TileService() {
                 requestListeningState(ctx.applicationContext, ComponentName(ctx.applicationContext, TsudokuTileService::class.java))
             }
         }
-    }
-}
-
-/**
- * Smooth asks for the display's fastest mode at the window, which OEM ROMs
- * honour where a surface's vote alone is ignored, and votes for it on the
- * surface even when the switch is not seamless.
- */
-internal object Smooth {
-    private val hooked = java.util.WeakHashMap<SurfaceView, Boolean>()
-    private val watched = java.util.WeakHashMap<Activity, Boolean>()
-
-    private fun best(a: Activity): Display.Mode? {
-        val d = (if (Build.VERSION.SDK_INT >= 30) a.display else @Suppress("DEPRECATION") a.windowManager.defaultDisplay) ?: return null
-        val cur = d.mode
-        return d.supportedModes
-            .filter { it.physicalWidth == cur.physicalWidth && it.physicalHeight == cur.physicalHeight }
-            .maxByOrNull { it.refreshRate }
-    }
-
-    fun apply(a: Activity) {
-        best(a)?.let { m ->
-            val lp = a.window.attributes
-            if (lp.preferredDisplayModeId != m.modeId) {
-                lp.preferredDisplayModeId = m.modeId
-                a.window.attributes = lp
-            }
-        }
-        val decor = a.window.decorView
-        if (watched.put(a, true) == null) {
-            decor.viewTreeObserver.addOnGlobalLayoutListener { walk(decor, a) } // mygo adds its surface later
-        }
-        walk(decor, a)
-    }
-
-    private fun walk(v: View, a: Activity) {
-        if (v is SurfaceView) {
-            if (hooked.put(v, true) == null) hook(v, a)
-            return
-        }
-        if (v is ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i), a)
-    }
-
-    private fun vote(h: SurfaceHolder, a: Activity) {
-        if (Build.VERSION.SDK_INT < 31 || !h.surface.isValid) return
-        val hz = best(a)?.refreshRate ?: return
-        runCatching { h.surface.setFrameRate(hz, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT, Surface.CHANGE_FRAME_RATE_ALWAYS) }
-    }
-
-    private fun hook(sv: SurfaceView, a: Activity) {
-        sv.holder.addCallback(object : SurfaceHolder.Callback {
-            override fun surfaceCreated(h: SurfaceHolder) {}
-            override fun surfaceChanged(h: SurfaceHolder, f: Int, w: Int, ht: Int) = vote(h, a)
-            override fun surfaceDestroyed(h: SurfaceHolder) {}
-        })
-        vote(sv.holder, a)
     }
 }

@@ -106,7 +106,7 @@ func (a *App) settingsPage(c *ui.Context, p *palette) {
 		if dirty {
 			_, _, bot, _ := c.SafeArea()
 			botPad := float32(14)
-			if mobile {
+			if mobile && bot <= keyboardUp { // above the keyboard, the root's inset is room enough
 				botPad = max(14, bot+8)
 			}
 			bar := ui.ElementTransition{Animation: &ui.Smooth, Enter: &ui.Motion{Y: 24, Opacity: 0}, Exit: &ui.Motion{Y: 24, Opacity: 0}}
@@ -466,7 +466,8 @@ func (a *App) appsSheet(c *ui.Context, p *palette) {
 	layer(c, "apps", 0.24, &open, func(backdrop, panel ui.Element) {
 		backdrop.AlignItems(ui.End).Justify(ui.Start)
 		sheet(c, p, panel, narrow)
-		top, _, bot, _ := c.SafeArea()
+		top, _, _, _ := c.SafeArea()
+		bot := layerFoot(c)
 		px, topPad := float32(28), max(top+18, 24)
 		if narrow {
 			px, topPad = 20, top+16

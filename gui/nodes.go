@@ -450,10 +450,8 @@ func layer(c *ui.Context, key string, dim float32, open *bool, fn func(backdrop,
 	}
 	// Over the system's bars too, as the overlay, the keyboard aside: the
 	// root keeps the page inside them.
-	top, right, foot, left := c.SafeArea()
-	if foot > 120 {
-		foot = 0
-	}
+	top, right, _, left := c.SafeArea()
+	foot := layerFoot(c)
 	// The dim, on its own, fades in and out cheaply.
 	ui.Box(c.Key(key + ".dim")).Absolute().Left(-left).Top(-top).Right(-right).Bottom(-foot).Background(ui.RGBA(10, 10, 9, dim)).
 		Transition(ui.ElementTransition{Duration: 220 * time.Millisecond, Ease: ui.EaseOut, Enter: &ui.Motion{Opacity: 0}, Exit: &ui.Motion{Opacity: 0}})
@@ -468,6 +466,22 @@ func layer(c *ui.Context, key string, dim float32, open *bool, fn func(backdrop,
 	})
 }
 
+// keyboardUp is the least bottom inset taken for the keyboard's, not the
+// system's bar.
+const keyboardUp = 120
+
+// layerFoot is the room at the foot of what layer opens that the system
+// covers: on a phone, its bar, which the layer reaches under, but not the
+// keyboard, above which it ends as the page does; in a dialog, over the
+// whole window, both.
+func layerFoot(c *ui.Context) float32 {
+	_, _, bot, _ := c.SafeArea()
+	if compact(c) && bot > keyboardUp {
+		return 0
+	}
+	return bot
+}
+
 // sheet is the editor, a sheet over the right of the window.
 func (a *App) sheet(c *ui.Context, p *palette) {
 	e := a.v.edit
@@ -477,7 +491,8 @@ func (a *App) sheet(c *ui.Context, p *palette) {
 		backdrop.AlignItems(ui.End).Justify(ui.Start)
 		sheet(c, p, panel, narrow)
 		bar := c.TitleBar()
-		top, _, bot, _ := c.SafeArea()
+		top, _, _, _ := c.SafeArea()
+		bot := layerFoot(c)
 		px, topPad := float32(32), max(bar.Height, 28)+8
 		if narrow {
 			px, topPad = 20, top+16

@@ -34,9 +34,10 @@ var pages = [...]struct{ name, icon string }{
 
 // view is what the window shows, beyond the session.
 type view struct {
-	page page
-	sudo sudoState
-	pw   string // the password as typed; emptied as it is given
+	page  page
+	phone bool // the last frame built the phone's interface, not the desktop's
+	sudo  sudoState
+	pw    string // the password as typed; emptied as it is given
 
 	edit       *editor       // the node being edited, or nil
 	qr         string        // the ID of the node shared, or ""
@@ -115,12 +116,7 @@ func (a *App) view(c *ui.Context) {
 	}
 	a.toasts = a.toasts[:0]
 	c.Root().Background(p.paper)
-	if now := time.Now(); now.Before(a.uncover) && now.Sub(a.nudged) >= 100*time.Millisecond {
-		a.nudged = now
-		// From a goroutine, it waits for the main thread: for this frame
-		// presented. The host waits for its surface besides.
-		go mygo.RunOnMain(vpn.FrameShown)
-	}
+	a.v.phone = compact(c)
 	// Android's back goes back to the overview; only from there does it
 	// leave. What is open over a page takes it first, and closes: on a
 	// phone it is in the page's tree (layer), and this closes it; on a

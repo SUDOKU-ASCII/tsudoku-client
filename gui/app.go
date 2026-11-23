@@ -34,12 +34,9 @@ type App struct {
 	usageTimer  *time.Timer  // coalesces writes of usage.json while traffic flows
 	suspended   bool         // the screen is off or the app is in the background
 	suspendedAt time.Time    // when suspended became true
-	// Until uncover, on Android, the frames tell the host's cover that Go
-	// drew: the first after a start or resume may come before the surface.
-	uncover, nudged time.Time
-	ticking         bool // the home's clock waits for its next second
-	quitting        bool
-	again           bool // the settings changed while a core started: restart it once ready
+	ticking     bool         // the home's clock waits for its next second
+	quitting    bool
+	again       bool // the settings changed while a core started: restart it once ready
 
 	io     chan func() // file writes, in order, off the main thread
 	ioDone chan struct{}
@@ -55,9 +52,6 @@ func Run() error {
 	}
 	mygo.App.SetName("tsudoku")
 	a := &App{}
-	if mobile {
-		a.uncover = time.Now().Add(6 * time.Second) // the first frames lift the cover too
-	}
 	mygo.App.WhenReady(func() {
 		if err := a.ready(); err != nil {
 			go func() {
@@ -162,9 +156,6 @@ func (a *App) ready() error {
 			slept = time.Since(a.suspendedAt)
 		}
 		a.suspended = false
-		if runtime.GOOS == "android" {
-			a.uncover = time.Now().Add(3 * time.Second)
-		}
 		a.syncQuiet()
 		if a.ses.phase == running && slept >= 20*time.Second {
 			a.ses.send(ctl.Command{Rebind: true})
@@ -455,7 +446,7 @@ func (a *App) stopped() {
 // tick is a second of traffic.
 func (a *App) tick() {
 	if !a.suspended && a.win != nil && a.win.IsVisible() {
-		if a.v.page == pageOverview && !mobile { // the phone shows no puzzle
+		if a.v.page == pageOverview && !a.v.phone { // the phone shows no puzzle
 			a.v.puzzle.step()
 		}
 		if a.v.page == pageConns {

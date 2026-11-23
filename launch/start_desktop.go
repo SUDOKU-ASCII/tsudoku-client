@@ -12,6 +12,7 @@ import (
 func (la *Launcher) Start(st *ctl.Start) (*ctl.Conn, error) {
 	return la.run(st, func(args []string) (wait func() error, err error) {
 		c := exec.Command(la.exe, args...)
+		noConsole(c)
 		var out limited
 		c.Stderr = &out
 		if err := c.Start(); err != nil {

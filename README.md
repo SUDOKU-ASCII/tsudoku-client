@@ -34,8 +34,8 @@ Android, allow installing unknown apps when opening the `.apk`.
 
 ## Use
 
-Add a node on the Nodes page, by opening or pasting a `tsudoku://` link or
-by hand, and connect. Traffic reaches the client in two ways, either or
+Add a node on the Nodes page, by opening or pasting a `tsudoku://` link (or
+`sudoku://`, the same) or by hand, and connect. Traffic reaches the client in two ways, either or
 both on desktops, and through the TUN on Android:
 
 - **System proxy** (desktops): the system's proxy settings point at the

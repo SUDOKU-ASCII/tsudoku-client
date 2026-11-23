@@ -3,7 +3,6 @@ package gui
 import (
 	"strings"
 
-	"github.com/SUDOKU-ASCII/tsudoku-client/vpn"
 	"github.com/egoist/mygo"
 )
 
@@ -41,5 +40,4 @@ func setTheme(t string) {
 	}
 	mygo.Theme.SetSource(src)
 	mygo.SystemBars.SetStyle(bar)
-	vpn.SetTheme(t)
 }

@@ -365,24 +365,3 @@ func SyncUIState(st UIState) {
 		}, nil)
 	}()
 }
-
-// SetTheme informs the host's resume cover whether the app uses "light",
-// "dark", or "" (system) appearance.
-func SetTheme(theme string) {
-	initState()
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		_ = plugin.Call(ctx, "setTheme", map[string]any{"theme": theme}, nil)
-	}()
-}
-
-// FrameShown dismisses the host's resume cover after Go has swapped the
-// first resumed frame onto the SurfaceView.
-func FrameShown() {
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		_ = plugin.Call(ctx, "frameShown", nil, nil)
-	}()
-}

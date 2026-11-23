@@ -607,14 +607,30 @@ func (e *engine) setQuiet(q bool, c *ctl.Conn) {
 // report sends the traffic every second while watched. While quiet it
 // keeps each second's, the last few minutes of them, for the window's
 // chart when it shows again, and sends only on the hour, to keep the
-// hourly usage whole if bytes moved.
+// hourly usage whole if bytes moved. Quiet and with no bytes moving, it
+// looks every few seconds rather than every one, the seconds between held
+// as empty, and the bytes a look finds, if any, as the last: a phone's
+// screen off, or the app away, it wakes the less.
 func (e *engine) report(c *ctl.Conn) {
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	var held [heldSeconds][2]uint64
 	n, next := 0, 0 // held, and where the next goes
 	quiet := false
+	still := 0           // quiet looks in a row that found no bytes
+	last := time.Now()   // the last look, or send
+	every := time.Second // between looks
 	hour := time.Now().Hour()
+	hold := func(s [2]uint64) {
+		held[next] = s
+		next, n = (next+1)%heldSeconds, min(n+1, heldSeconds)
+	}
+	pace := func(d time.Duration) {
+		if every != d {
+			every = d
+			tick.Reset(d)
+		}
+	}
 
 	up, down := e.totals() // as last sent
 	lu, ld := up, down     // as last held
@@ -635,6 +651,7 @@ func (e *engine) report(c *ctl.Conn) {
 			return false
 		}
 		up, down, lu, ld = u, d, u, d
+		last = time.Now()
 		return true
 	}
 
@@ -646,8 +663,16 @@ func (e *engine) report(c *ctl.Conn) {
 			if q == quiet {
 				continue
 			}
-			quiet = q
-			if !quiet && !send() {
+			quiet, still = q, 0
+			if quiet {
+				continue
+			}
+			// The whole seconds since the last look, slowed, moved nothing.
+			for range min(int(time.Since(last)/time.Second), heldSeconds) {
+				hold([2]uint64{})
+			}
+			pace(time.Second)
+			if !send() {
 				return
 			}
 		case now := <-tick.C:
@@ -658,9 +683,18 @@ func (e *engine) report(c *ctl.Conn) {
 				continue
 			}
 			u, d := e.totals()
-			held[next] = [2]uint64{u - lu, d - ld}
-			next, n = (next+1)%heldSeconds, min(n+1, heldSeconds)
-			lu, ld = u, d
+			k := max(1, int((now.Sub(last)+time.Second/2)/time.Second))
+			for range min(k-1, heldSeconds) {
+				hold([2]uint64{})
+			}
+			hold([2]uint64{u - lu, d - ld})
+			if u != lu || d != ld {
+				still = 0
+				pace(time.Second)
+			} else if still++; still >= stillLooks {
+				pace(stillEvery)
+			}
+			lu, ld, last = u, d, now
 			if h := now.Hour(); h != hour {
 				hour = h
 				if (u != up || d != down) && !send() {
@@ -674,6 +708,13 @@ func (e *engine) report(c *ctl.Conn) {
 // heldSeconds is how many seconds of traffic the core keeps while quiet:
 // those of the window's chart.
 const heldSeconds = 300
+
+// Quiet, after stillLooks seconds in a row without a byte, the core looks
+// every stillEvery.
+const (
+	stillLooks = 3
+	stillEvery = 5 * time.Second
+)
 
 // conns lists the open connections, oldest first.
 func (e *engine) conns() []ctl.Connection {
