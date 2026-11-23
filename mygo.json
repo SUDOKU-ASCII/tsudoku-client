@@ -17,6 +17,7 @@
     "depends": ["libayatana-appindicator3-1"]
   },
   "android": {
+    "versionCode": 1000013,
     "adaptiveIcon": {
       "foreground": "resources/icon-foreground.png",
       "background": "#F4F2EC"

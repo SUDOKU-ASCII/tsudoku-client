@@ -2,6 +2,7 @@ package gui
 
 import (
 	"fmt"
+	"image"
 	"math"
 
 	"github.com/egoist/mygo"
@@ -370,10 +371,42 @@ func (a *App) skinPicker(c *ui.Context, p *palette, cols int) {
 	})
 }
 
-// grain is the fibers of a paper, faint, over r: short strokes laid at
-// random, the same on each draw, painted once into the cache of the box
-// that holds them.
-func grain(pt *ui.Painter, r ui.Rect, p *palette) {
+// The grain is the fibers of a paper, faint: short strokes laid at
+// random, drawn once into a tile of a bitmap that wraps at its edges, so
+// that tiles side by side show no seam. The window's root paints the tiles
+// as part of its background: no element over or under the page that could
+// take the pointer, and a frame draws a few dozen copies of one image,
+// not the strokes.
+
+const (
+	grainPx = 256 // the tile, in pixels
+	grainDp = 128 // and as it shows, sharp at twice
+)
+
+var grainTiles = map[ui.Color]*ui.Bitmap{}
+
+// grainTile is the tile of fibers in ink, made once a color.
+func grainTile(ink ui.Color, dark bool) *ui.Bitmap {
+	if b := grainTiles[ink]; b != nil {
+		return b
+	}
+	img := image.NewNRGBA(image.Rect(0, 0, grainPx, grainPx))
+	alpha := make([]float32, grainPx*grainPx)
+	plot := func(x, y, a float32) { // a dab, its coverage shared among four pixels
+		x0, y0 := float32(math.Floor(float64(x))), float32(math.Floor(float64(y)))
+		fx, fy := x-x0, y-y0
+		for _, d := range [4]struct {
+			dx, dy int
+			w      float32
+		}{
+			{0, 0, (1 - fx) * (1 - fy)}, {1, 0, fx * (1 - fy)}, {0, 1, (1 - fx) * fy}, {1, 1, fx * fy},
+		} {
+			px := (int(x0) + d.dx + grainPx) % grainPx
+			py := (int(y0) + d.dy + grainPx) % grainPx
+			k := py*grainPx + px
+			alpha[k] = min(1, alpha[k]+a*d.w)
+		}
+	}
 	seed := uint32(0x9E3779B9)
 	rnd := func() float32 { // xorshift: the same fibers each time
 		seed ^= seed << 13
@@ -381,34 +414,55 @@ func grain(pt *ui.Painter, r ui.Rect, p *palette) {
 		seed ^= seed << 5
 		return float32(seed%10000) / 10000
 	}
-	n := int(r.W * r.H / 260)
-	fiber, fleck := p.ink.Alpha(0.045), p.ink.Alpha(0.07)
-	if p.dark {
-		fiber, fleck = p.ink.Alpha(0.03), p.ink.Alpha(0.05)
+	scale := float32(grainPx) / grainDp
+	fiber, fleck := float32(0.036), float32(0.06)
+	if dark {
+		fiber, fleck = 0.024, 0.04
 	}
+	n := grainDp * grainDp / 260
 	for range n {
-		x, y := r.X+rnd()*r.W, r.Y+rnd()*r.H
-		l := 2 + rnd()*7
+		x, y := rnd()*grainPx, rnd()*grainPx
+		l := (2 + rnd()*7) * scale
 		a := rnd()*1.2 - 0.6 // the fibers lie mostly one way, as a sheet's
-		dx, dy := l*float32(math.Cos(float64(a))), l*float32(math.Sin(float64(a)))
-		pt.Line(x, y, x+dx, y+dy, 0.5+rnd()*0.4, fiber)
+		w := 0.6 + rnd()*0.5
+		dx, dy := float32(math.Cos(float64(a))), float32(math.Sin(float64(a)))
+		for t := float32(0); t < l; t += 0.5 {
+			plot(x+dx*t, y+dy*t, fiber*w)
+		}
 	}
 	for range n / 14 {
-		x, y := r.X+rnd()*r.W, r.Y+rnd()*r.H
-		d := 0.8 + rnd()*1.4
-		pt.Fill(ui.Rect{X: x, Y: y, W: d, H: d}, fleck, d/2)
+		x, y := rnd()*grainPx, rnd()*grainPx
+		d := (0.8 + rnd()*1.4) * scale
+		for yy := float32(0); yy < d; yy += 0.5 {
+			for xx := float32(0); xx < d; xx += 0.5 {
+				if (xx-d/2)*(xx-d/2)+(yy-d/2)*(yy-d/2) <= d*d/4 {
+					plot(x+xx, y+yy, fleck/4)
+				}
+			}
+		}
 	}
+	for k, a := range alpha {
+		img.Pix[k*4], img.Pix[k*4+1], img.Pix[k*4+2], img.Pix[k*4+3] = ink.R, ink.G, ink.B, uint8(a*255+0.5)
+	}
+	b := ui.NewBitmap(img)
+	grainTiles[ink] = b
+	return b
 }
 
-// paperGrain lays the skin's grain under the page, if it has one: under
-// its siblings, as an absolute element paints over those in the flow, and
-// passing the pointer through to them.
+// paperGrain paints the skin's grain, if it has one, as part of the
+// root's background.
 func paperGrain(c *ui.Context, p *palette) {
 	if !cur.grain {
 		return
 	}
-	ui.Box(c.Key("grain")).Absolute().Fill().ZIndex(-1).PassThrough().Cache().
-		Draw(func(pt *ui.Painter, r ui.Rect) { grain(pt, r, p) })
+	tile := grainTile(p.ink, p.dark)
+	c.Root().Draw(func(pt *ui.Painter, r ui.Rect) {
+		for y := r.Y; y < r.Y+r.H; y += grainDp {
+			for x := r.X; x < r.X+r.W; x += grainDp {
+				pt.Image(tile, ui.Rect{X: x, Y: y, W: grainDp, H: grainDp}, ui.FillBox)
+			}
+		}
+	})
 }
 
 // primaryButton is the button of the act a view is for, in the accent;
