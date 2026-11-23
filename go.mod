@@ -33,7 +33,7 @@ require (
 	github.com/metacubex/utls v1.8.8 // indirect
 	github.com/quic-go/qpack v0.6.0 // indirect
 	github.com/sagernet/fswatch v0.1.2 // indirect
-	github.com/sagernet/gvisor v0.0.0-20250811-sing-box-mod.1 // indirect
+	github.com/sagernet/gvisor v0.0.0-20260727.0-sing-box-mod.3 // indirect
 	github.com/sagernet/netlink v0.0.0-20261116064630-4ea47d5d44b1 // indirect
 	github.com/sagernet/nftables v0.3.0-mod.4.0.20261114074246-0b310c3e010b // indirect
 	github.com/sagernet/sing-quic v0.7.1 // indirect
@@ -49,3 +49,8 @@ require (
 )
 
 tool github.com/egoist/mygo/cmd/mygo
+
+// Its tag of 2025 sorts above those of 2026, its date not being a number
+// of the version: go get -u would take it, and sing-tun on macOS needs the
+// later.
+exclude github.com/sagernet/gvisor v0.0.0-20250811-sing-box-mod.1
