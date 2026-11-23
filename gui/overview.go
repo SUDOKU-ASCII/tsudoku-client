@@ -26,7 +26,7 @@ func (a *App) overview(c *ui.Context, p *palette) {
 				ui.Row(c).AlignItems(ui.Center).Gap(16).Children(func() {
 					ui.Column(c).Grow(1).Shrink(1).Gap(4).Children(func() {
 						ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
-							label(c, "01 — "+tr("Status")).TextColor(p.muted)
+							label(c, titled(1, tr("Status"))).TextColor(p.muted)
 							dot(c, p)
 							a.subline(c, p)
 						})
@@ -59,7 +59,7 @@ func (a *App) overview(c *ui.Context, p *palette) {
 			ui.Column(c).MinHeight(minH).Padding(36, 36, 24).Children(func() {
 				ui.Row(c).AlignItems(ui.End).Gap(20).Children(func() {
 					ui.Column(c).Grow(1).Shrink(1).Gap(12).Children(func() {
-						label(c, "01 — "+tr("Status")).TextColor(p.muted)
+						label(c, titled(1, tr("Status"))).TextColor(p.muted)
 						a.headlineSize(c, p, 68)
 						a.subline(c, p)
 					})
@@ -108,7 +108,7 @@ func (a *App) overview(c *ui.Context, p *palette) {
 	ui.Column(c).Fill().Padding(topPad, 48, 24).Children(func() {
 		ui.Row(c).AlignItems(ui.End).Gap(24).Children(func() {
 			ui.Column(c).Grow(1).Gap(headGap).Children(func() {
-				label(c, "01 — "+tr("Status")).TextColor(p.muted)
+				label(c, titled(1, tr("Status"))).TextColor(p.muted)
 				a.headline(c, p)
 				a.subline(c, p)
 			})
@@ -162,7 +162,7 @@ func (a *App) subline(c *ui.Context, p *palette) {
 	n := a.st.Node(a.st.Current)
 	ui.Row(c).Gap(10).Height(20).AlignItems(ui.Center).Children(func() {
 		if n == nil {
-			l := ui.Text(c, tr("Add a node to begin →")).FontSize(14).TextColor(p.accent).Cursor(ui.CursorPointer)
+			l := ui.Text(c, tr("Add a node to begin →")).FontSize(14).TextColor(p.hot).Cursor(ui.CursorPointer)
 			if l.Clicked() {
 				a.v.page = pageNodes
 			}
@@ -202,7 +202,7 @@ func (a *App) subline(c *ui.Context, p *palette) {
 			case s.delay.Error != "":
 				ui.Text(c, tr("timed out")).Font(mono).FontSize(12).TextColor(p.danger)
 			default:
-				ui.Text(c, strconv.Itoa(s.delay.MS)+" ms").Font(mono).FontSize(12).TextColor(p.accent).
+				ui.Text(c, strconv.Itoa(s.delay.MS)+" ms").Font(mono).FontSize(12).TextColor(p.hot).
 					ContentTransition(ui.ContentTransition{Numeric: true})
 			}
 		})
@@ -232,7 +232,7 @@ func bigSwitch(c *ui.Context, p *palette, ph phase) bool {
 
 func bigSwitchSize(c *ui.Context, p *palette, ph phase, w, h float32) bool {
 	const pad = float32(5)
-	b := ui.Box(c).Size(w, h).Radius(h / 2).Cursor(ui.CursorPointer).Focusable().Label(tr("Connect"))
+	b := ui.Box(c).Size(w, h).Radius(rad(h / 2)).Cursor(ui.CursorPointer).Focusable().Label(tr("Connect"))
 	on := float32(0)
 	if ph != idle {
 		on = 1
@@ -245,24 +245,41 @@ func bigSwitchSize(c *ui.Context, p *palette, ph phase, w, h float32) bool {
 	sq := b.AnimateTo("press", pressed, ui.Snappy)
 	fill := ui.Transparent
 	edge := p.rule
+	if cur.depth == hard {
+		edge = p.ink
+	}
 	if ph == running {
-		fill, edge = p.accent, p.accent
+		fill = p.accent
+		if cur.depth != hard {
+			edge = p.accent
+		}
 	} else if ph == starting {
 		br := pulse(b, "pulse", 1400*time.Millisecond)
-		fill, edge = p.accent.Alpha(0.12+0.18*br), p.accent.Alpha(0.5)
+		fill = p.accent.Alpha(0.12 + 0.18*br)
+		if cur.depth != hard {
+			edge = p.accent.Alpha(0.5)
+		}
 	}
-	b.Background(b.AnimateColor("fill", fill, ui.Smooth)).Border(1, b.AnimateColor("edge", edge, ui.Smooth))
-	knob := ui.Hex("#121211")
-	if ph == idle {
+	b.Background(b.AnimateColor("fill", fill, ui.Smooth)).Border(cur.stroke, b.AnimateColor("edge", edge, ui.Smooth))
+	if cur.depth == hard && ph == running {
+		b.Shadow(3, 3, 0, 0, p.ink)
+	}
+	knob := p.onAccent // on the accent
+	if ph != running {
 		knob = p.ink
 	}
 	b.Children(func() {
 		size := h - 2*pad - 2
 		kw := size + 10*sq
 		x := pad + k*(w-2*pad-2-kw)
-		ui.Box(c).Absolute().Top(pad).Left(x).Size(kw, size).Radius(size/2).
-			Background(b.AnimateColor("knobc", knob, ui.Smooth)).
-			Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.18))
+		kn := ui.Box(c).Absolute().Top(pad).Left(x).Size(kw, size).Radius(rad(size / 2)).
+			Background(b.AnimateColor("knobc", knob, ui.Smooth))
+		switch cur.depth {
+		case soft:
+			kn.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.18))
+		case hard:
+			kn.Border(cur.stroke, p.ink)
+		}
 	})
 	return b.Clicked()
 }
@@ -283,7 +300,7 @@ func (a *App) trafficMin(c *ui.Context, p *palette, minH float32) {
 		ui.Row(c).Gap(22).AlignItems(ui.Baseline).Children(func() {
 			label(c, tr("Traffic")).TextColor(p.muted).Grow(1)
 			speed(c, p, "arrow-down", float64(cur.down), p.ink)
-			speed(c, p, "arrow-up", float64(cur.up), p.accent)
+			speed(c, p, "arrow-up", float64(cur.up), p.hot)
 		})
 		box := ui.Box(c).Grow(1).MinHeight(minH).Background(p.paper).Cache()
 		peak := float32(0)
@@ -344,9 +361,9 @@ func (a *App) dots(pt *ui.Painter, r ui.Rect, p *palette, top float32) {
 			k := faint
 			switch {
 			case float32(row)+0.5 < u, row == 0 && u > 0:
-				k = p.accent
+				k = p.hot
 			case float32(row)+0.5 < h:
-				k = p.ink
+				k = p.down
 			}
 			pt.Glyphs(point, x, y0-float32(row)*pitch, k)
 		}
@@ -420,6 +437,7 @@ func (a *App) gridFixed(c *ui.Context, p *palette, side float32) {
 type gridMetrics struct {
 	cell float32
 	zh   bool
+	face string // the display's family, which the digits are set in
 	wh   [10][2][2]float32
 }
 
@@ -440,8 +458,8 @@ func (a *App) gridDraw(c *ui.Context, p *palette, fixed, minH float32) {
 	box.Draw(func(pt *ui.Painter, r ui.Rect) {
 		cell := float32(int(min(r.W, r.H) / 9))
 		sz := cell * 17 / 24
-		if gm.cell != cell || gm.zh != zh {
-			gm.cell, gm.zh = cell, zh
+		if gm.cell != cell || gm.zh != zh || gm.face != serif {
+			gm.cell, gm.zh, gm.face = cell, zh, serif
 			for d := 1; d <= 9; d++ {
 				w0, h0 := pt.MeasureText(0, ui.Span{Text: gridDigits[d], Font: serif, Size: sz})
 				w1, h1 := pt.MeasureText(0, ui.Span{Text: gridDigits[d], Font: serif, Size: sz, Weight: 600})
@@ -463,7 +481,7 @@ func (a *App) gridDraw(c *ui.Context, p *palette, fixed, minH float32) {
 				sp.Color = p.danger
 			case i == z.last:
 				pt.Fill(ui.Rect{X: x, Y: y, W: cell, H: cell}, p.accent, 0)
-				sp.Color = ui.Hex("#121211")
+				sp.Color = p.onAccent
 			case z.clue[i]:
 				sp.Weight, sp.Color, bold = 600, p.ink, 1
 			}

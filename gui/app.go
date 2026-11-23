@@ -95,6 +95,7 @@ func (a *App) ready() error {
 	}()
 	setLang(st.Settings.Lang)
 	setTheme(st.Settings.Theme)
+	setSkin(st.Settings.Skin)
 	a.syncTray()
 
 	login := mygo.App.WasOpenedAtLogin()
@@ -106,7 +107,7 @@ func (a *App) ready() error {
 		MinHeight:       580,
 		StateKey:        "main",
 		TitleBarStyle:   mygo.TitleBarHidden,
-		BackgroundColor: "light-dark(#F4F2EC, #22211E)",
+		BackgroundColor: cur.background(),
 		Hidden:          login,
 		Content:         ui.View(a.view),
 	})
@@ -202,6 +203,17 @@ func (a *App) post(fn func()) {
 			a.panel.Invalidate()
 		}
 	})
+}
+
+// setSkin sets the interface in the skin of id, at once.
+func (a *App) setSkin(id string) {
+	setSkin(id)
+	a.st.Settings.Skin = id
+	a.save()
+	a.win.SetBackgroundColor(cur.background())
+	if a.panel != nil {
+		a.panel.Invalidate()
+	}
 }
 
 // toast tells the user of something that happened outside the view.

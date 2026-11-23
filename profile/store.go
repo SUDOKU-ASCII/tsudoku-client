@@ -42,6 +42,7 @@ type Settings struct {
 	Login   bool     `json:"login,omitempty"`    // open at login
 	Lang    string   `json:"lang,omitempty"`     // en or zh; "": the system's
 	Theme   string   `json:"theme,omitempty"`    // light or dark; "": the system's
+	Skin    string   `json:"skin,omitempty"`     // the interface's design: mono, quiet, guofeng, neo, swiss; "": paper
 	Speed   bool     `json:"speed,omitempty"`    // show the speed in the menu bar
 	AppMode string   `json:"app-mode,omitempty"` // Android TUN: "" (all), "bypass" or "only"
 	Apps    []string `json:"apps,omitempty"`     // Android package names bypassed or proxied

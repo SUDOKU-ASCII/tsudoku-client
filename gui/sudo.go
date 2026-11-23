@@ -19,13 +19,13 @@ func (a *App) sudoDialog(c *ui.Context, p *palette) {
 	}
 	ui.DialogBase(c, &open, func(backdrop, panel ui.Element) {
 		backdrop.Background(ui.RGBA(10, 10, 9, 0.32))
-		panel.Width(pw).Padding(28, 28, 24).Gap(14).Background(p.paper).Border(1, p.rule).Radius(10).
-			Shadow(0, 24, 64, 0, ui.RGBA(0, 0, 0, 0.22))
+		raised(panel.Width(pw).Padding(28, 28, 24).Gap(14).Background(p.paper).Border(1, p.rule).Radius(rad(10)),
+			p, 6, 0, 24, 64, ui.RGBA(0, 0, 0, 0.22))
 		x := panel.Keyframes("shake", shake, ui.KeyframeOptions{Run: uint64(s.shake.UnixNano())})
 		panel.Translate(x, 0)
 
 		ui.Row(c).Gap(8).Children(func() {
-			ui.Icon(c, icon["lock"]).FontSize(13).TextColor(p.accent)
+			ui.Icon(c, icon["lock"]).FontSize(13).TextColor(p.hot)
 			label(c, tr("Administrator access")).TextColor(p.muted)
 		})
 		display(c, tr("Allow the TUN"), 36).Margin(2, 0, 0, 0)
@@ -46,7 +46,7 @@ func (a *App) sudoDialog(c *ui.Context, p *palette) {
 			if s.busy {
 				allow = tr("Checking…")
 			}
-			if ui.PrimaryButton(c, allow).Disabled(s.busy || a.v.pw == "").Clicked() {
+			if primaryButton(c, allow).Disabled(s.busy || a.v.pw == "").Clicked() {
 				submit = true
 			}
 		})

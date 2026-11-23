@@ -1,7 +1,6 @@
 package gui
 
 import (
-	"fmt"
 	"time"
 
 	"github.com/SUDOKU-ASCII/tsudoku-client/ctl"
@@ -148,6 +147,7 @@ func (a *App) view(c *ui.Context) {
 		})
 	}
 
+	paperGrain(c, p)
 	if compact(c) {
 		a.phone(c, p)
 		a.sudoDialog(c, p)
@@ -245,7 +245,7 @@ func (a *App) rail(c *ui.Context, p *palette) {
 				sz = 26
 			}
 			display(c, "tsudoku", sz).LetterSpacing(-0.6)
-			ui.Box(c).Size(7, 7).Background(p.accent)
+			brandMark(c, p, sz)
 		})
 		navList := func() {
 			ui.Column(c).Padding(0, 12).Gap(2).Children(func() {
@@ -278,7 +278,7 @@ func (a *App) navItem(c *ui.Context, p *palette, i int, name, ic string) bool {
 	} else if short(c) {
 		h = 32
 	}
-	row := ui.Row(c).Height(h).Padding(0, 12).Gap(12).Radius(5).Cursor(ui.CursorPointer).Focusable().Label(tr(name))
+	row := ui.Row(c).Height(h).Padding(0, 12).Gap(12).Radius(rad(5)).Cursor(ui.CursorPointer).Focusable().Label(tr(name))
 	hot := row.Hovered() || row.Pressed()
 	bg := ui.Transparent
 	switch {
@@ -287,10 +287,18 @@ func (a *App) navItem(c *ui.Context, p *palette, i int, name, ic string) bool {
 	case hot:
 		bg = p.ink.Alpha(0.035)
 	}
+	block := on && cur.depth == hard // neobrutalism's: the accent, framed, over its shadow
+	if block {
+		bg = p.accent
+		row.Border(cur.stroke, p.ink).Shadow(3, 3, 0, 0, p.ink)
+	}
 	row.Background(row.AnimateColor("bg", bg, ui.Snappy))
 	ink := p.muted
 	if on || hot {
 		ink = p.ink
+	}
+	if block {
+		ink = p.onAccent
 	}
 	ink = row.AnimateColor("ink", ink, ui.Snappy)
 	mark := float32(0)
@@ -299,11 +307,15 @@ func (a *App) navItem(c *ui.Context, p *palette, i int, name, ic string) bool {
 	}
 	mark = row.AnimateTo("mark", mark, ui.Snappy)
 	row.Children(func() {
-		if on {
+		if on && !block {
 			ui.Box(c.Key("mark")).Absolute().Left(0).Top((h-14)/2).Size(2, 14).Background(p.accent).
 				Transition(ui.ElementTransition{Animation: &ui.Snappy, Match: marker{"nav"}})
 		}
-		ui.Text(c, fmt.Sprintf("%02d", i+1)).Font(mono).FontSize(10).TextColor(p.muted).Opacity(0.8)
+		nc := p.muted
+		if block {
+			nc = p.onAccent
+		}
+		num(c, i+1, nc).Opacity(0.8)
 		ui.Text(c, tr(name)).FontSize(13).FontWeight(500).TextColor(ink).Grow(1).SingleLine()
 		ui.Icon(c, icon[ic]).FontSize(14).TextColor(ink).Opacity(0.4 + 0.6*mark)
 	})

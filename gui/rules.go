@@ -33,7 +33,7 @@ func (a *App) rulesPage(c *ui.Context, p *palette) {
 				ui.Text(c, msg).FontSize(14).TextColor(p.muted).Padding(18, 0)
 				return
 			}
-			slant(ui.Text(c, msg).Font(serif)).FontSize(22).TextColor(p.muted).Padding(padY, 0)
+			slant(shown(ui.Text(c, msg))).FontSize(22).TextColor(p.muted).Padding(padY, 0)
 		}
 		for i := range s.lists {
 			listRow(c.Key(i), p, s, &s.lists[i], stacked || mobile)
@@ -60,7 +60,7 @@ func (a *App) rulesPage(c *ui.Context, p *palette) {
 						if key == "" {
 							key = "·"
 						}
-						ui.Text(c, key).Font(mono).FontSize(11).TextColor(p.accent).NoWrap()
+						ui.Text(c, key).Font(mono).FontSize(11).TextColor(p.hot).NoWrap()
 						ui.Text(c, k[1]).FontSize(11).TextColor(p.muted).NoWrap()
 					})
 				}
@@ -71,7 +71,7 @@ func (a *App) rulesPage(c *ui.Context, p *palette) {
 				if ui.Button(c, tr("Revert")).Disabled(!v.rulesDirty).Clicked() {
 					v.rulesDirty = false
 				}
-				if ui.PrimaryButton(c, tr("Apply")).Disabled(!v.rulesDirty).Clicked() {
+				if primaryButton(c, tr("Apply")).Disabled(!v.rulesDirty).Clicked() {
 					a.st.Settings.Rules = lines(v.rules)
 					v.rulesDirty = false
 					a.save()
@@ -105,9 +105,9 @@ func (a *App) rulesPage(c *ui.Context, p *palette) {
 		ui.Scroll(c).Fill().Children(func() {
 			ui.Column(c).Padding(pt, px, max(pb, 28)).Children(func() {
 				pageHead(c, p, pageRules, nil)
-				section(c, p, "01", tr("Your rules"))
+				section(c, p, 1, tr("Your rules"))
 				ui.Column(c).Padding(12, 0, 16).Gap(12).Children(editorBody)
-				section(c, p, "02", tr("Rule lists"))
+				section(c, p, 2, tr("Rule lists"))
 				ui.Column(c).Children(lists)
 			})
 		})

@@ -188,9 +188,9 @@ func (a *App) drawUsage(pt *ui.Painter, r ui.Rect, p *palette, bars [][2]uint64,
 		t := min(1, max(0, rise*1.6-float32(i)/float32(n)*0.6))
 		dh := chart.H * float32(b[1]) / max(top, 1) * t
 		uh := chart.H * float32(b[0]) / max(top, 1) * t
-		ink, acc := p.ink.Alpha(0.82), p.accent
+		ink, acc := p.down.Alpha(0.82), p.accent
 		if hover >= 0 && hover != i {
-			ink, acc = p.ink.Alpha(0.22), p.accent.Alpha(0.35)
+			ink, acc = p.down.Alpha(0.22), p.accent.Alpha(0.35)
 		}
 		base := chart.Y + chart.H
 		if dh > 0 {
@@ -219,11 +219,11 @@ func (a *App) drawUsage(pt *ui.Painter, r ui.Rect, p *palette, bars [][2]uint64,
 		spans = []ui.Span{
 			{Text: a.barTime(at(hover)) + "   ", Font: mono, Size: 11, Color: p.muted},
 			{Text: "↓ " + dn + " " + du + "   ", Font: mono, Size: 11, Color: p.ink},
-			{Text: "↑ " + un + " " + uu, Font: mono, Size: 11, Color: p.accent},
+			{Text: "↑ " + un + " " + uu, Font: mono, Size: 11, Color: p.hot},
 		}
 	} else {
 		spans = []ui.Span{
-			{Text: "■ ", Font: mono, Size: 11, Color: p.ink.Alpha(0.82)},
+			{Text: "■ ", Font: mono, Size: 11, Color: p.down.Alpha(0.82)},
 			{Text: tr("downloaded") + "   ", Font: mono, Size: 11, Color: p.muted},
 			{Text: "■ ", Font: mono, Size: 11, Color: p.accent},
 			{Text: tr("uploaded"), Font: mono, Size: 11, Color: p.muted},

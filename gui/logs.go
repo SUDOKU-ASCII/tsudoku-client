@@ -115,7 +115,7 @@ func logRow(c *ui.Context, p *palette, l *ctl.Log) {
 	case 0:
 		col = p.muted.Alpha(0.5)
 	case 2:
-		col = p.accent
+		col = p.hot
 	case 3:
 		col = p.danger
 	}

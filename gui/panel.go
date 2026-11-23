@@ -112,7 +112,7 @@ func (a *App) panelTraffic(c *ui.Context, p *palette) {
 	ui.Column(c).Padding(0, 16, 12).Gap(8).Children(func() {
 		ui.Row(c).Gap(18).AlignItems(ui.Baseline).Children(func() {
 			speed(c, p, "arrow-down", float64(cur.down), p.ink)
-			speed(c, p, "arrow-up", float64(cur.up), p.accent)
+			speed(c, p, "arrow-up", float64(cur.up), p.hot)
 			ui.Spacer(c)
 			if s.phase == running && s.delay != nil {
 				ms := tr("timed out")
@@ -158,7 +158,7 @@ func (a *App) drawSpark(pt *ui.Painter, r ui.Rect, p *palette, top float32) {
 	pt.FillPath(&sparkArea, p.ink.Alpha(0.06))
 	chart.LineInto(&sparkUpPath, r, sparkX[:n], sparkUp[:n], chart.CurveMonotone)
 	pt.StrokePath(&sparkDownPath, 1.25, p.ink)
-	pt.StrokePath(&sparkUpPath, 1.25, p.accent)
+	pt.StrokePath(&sparkUpPath, 1.25, p.hot)
 }
 
 // panelNodes lists the nodes to choose from, the current one marked.
@@ -181,7 +181,7 @@ func (a *App) panelNodes(c *ui.Context, p *palette) bool {
 				for i := range a.st.Nodes {
 					n := &a.st.Nodes[i]
 					on := n.ID == a.st.Current
-					it := ui.Row(c.Key(n.ID)).Height(34).Padding(0, 8).Gap(10).Radius(6).AlignItems(ui.Center).
+					it := ui.Row(c.Key(n.ID)).Height(34).Padding(0, 8).Gap(10).Radius(rad(6)).AlignItems(ui.Center).
 						Cursor(ui.CursorPointer).Focusable().Label(n.Name)
 					it.Background(it.AnimateColor("bg", p.ink.Alpha(0.07*b2f(it.Hovered() || it.FocusVisible())), ui.Snappy))
 					it.Children(func() {
@@ -202,7 +202,7 @@ func (a *App) panelNodes(c *ui.Context, p *palette) bool {
 
 // panelItem is a line of the panel that acts, as a menu's item.
 func panelItem(c *ui.Context, p *palette, title, key string) bool {
-	it := ui.Row(c.Key(title)).Grow(1).Height(30).Padding(0, 8).Radius(6).AlignItems(ui.Center).
+	it := ui.Row(c.Key(title)).Grow(1).Height(30).Padding(0, 8).Radius(rad(6)).AlignItems(ui.Center).
 		Cursor(ui.CursorPointer).Focusable().Label(title)
 	it.Background(it.AnimateColor("bg", p.ink.Alpha(0.07*b2f(it.Hovered() || it.FocusVisible())), ui.Snappy))
 	it.Children(func() {

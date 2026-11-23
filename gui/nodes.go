@@ -57,7 +57,7 @@ func (a *App) nodes(c *ui.Context, p *palette) {
 			if ui.Button(c, tr("Paste link")).Clicked() {
 				a.paste(mygo.Clipboard.ReadText())
 			}
-			if ui.PrimaryButton(c, tr("Add node")).Clicked() {
+			if primaryButton(c, tr("Add node")).Clicked() {
 				a.v.edit = newEditor(nil)
 			}
 		})
@@ -94,7 +94,7 @@ func (a *App) nodeRow(c *ui.Context, p *palette, i int) {
 		})
 		for _, t := range traits(&n.Config) {
 			ui.Text(c, t).Font(mono).FontSize(10).LetterSpacing(0.4).TextColor(p.muted).
-				Padding(3, 7).Border(1, p.rule).Radius(3).NoWrap()
+				Padding(3, 7).Border(1, p.rule).Radius(rad(3)).NoWrap()
 		}
 		a.latency(c, p, n.ID)
 		toolsOp := b2f(hot)
@@ -111,7 +111,7 @@ func (a *App) nodeRow(c *ui.Context, p *palette, i int) {
 		})
 		if !medium(c) {
 			if on {
-				label(c, tr("In use")).TextColor(p.accent).Width(52)
+				label(c, tr("In use")).TextColor(p.hot).Width(52)
 			} else {
 				ui.Box(c).Width(52)
 			}
@@ -128,7 +128,7 @@ func (a *App) nodeRow(c *ui.Context, p *palette, i int) {
 // latency is a node's last test, which a click runs again.
 func (a *App) latency(c *ui.Context, p *palette, id string) {
 	d, tested := a.v.tests[id]
-	b := ui.Box(c.Key("latency")).Width(64).Height(30).Center().Radius(5).Cursor(ui.CursorPointer).
+	b := ui.Box(c.Key("latency")).Width(64).Height(30).Center().Radius(rad(5)).Cursor(ui.CursorPointer).
 		Focusable().Label(tr("Test the latency")).Tooltip(tr("Test the latency"))
 	b.Background(b.AnimateColor("bg", p.ink.Alpha(0.07*b2f(b.Hovered() || b.Pressed())), ui.Snappy))
 	s, col, op := "— ms", p.muted, float32(0.5)
@@ -146,7 +146,7 @@ func (a *App) latency(c *ui.Context, p *palette, id string) {
 		if d.MS >= 800 {
 			col = p.danger
 		} else if d.MS >= 300 {
-			col = p.accent
+			col = p.hot
 		}
 	}
 	b.Children(func() {
@@ -519,7 +519,7 @@ func (a *App) sheet(c *ui.Context, p *palette) {
 		hairline(c, p)
 		ui.Scroll(c).Grow(1).Children(func() {
 			ui.Column(c).Padding(24, px, 32).Gap(18).Children(func() {
-				section(c, p, "01", tr("Server"))
+				section(c, p, 1, tr("Server"))
 				field(c, p, tr("Name"), &e.name).Placeholder(tr("Tokyo")).ReturnKey(ui.ReturnNext)
 				field(c, p, tr("Server"), &e.server).Font(mono).Placeholder("example.com:443").
 					Keyboard(ui.KeyboardURL).Capitalize(ui.CapitalizeNone).Autocorrect(false).ReturnKey(ui.ReturnNext)
@@ -543,7 +543,7 @@ func (a *App) sheet(c *ui.Context, p *palette) {
 					})
 				})
 
-				section(c, p, "02", tr("Transport"))
+				section(c, p, 2, tr("Transport"))
 				ui.Row(c).Wrap().Gap(24).Children(func() {
 					ui.Column(c).Gap(8).Shrink(0).Children(func() {
 						label(c, "UDP").TextColor(p.muted)
@@ -570,11 +570,11 @@ func (a *App) sheet(c *ui.Context, p *palette) {
 						Keyboard(ui.KeyboardURL).Capitalize(ui.CapitalizeNone).Autocorrect(false).ReturnKey(ui.ReturnDone)
 				}
 
-				section(c, p, "03", tr("Routing"))
+				section(c, p, 3, tr("Routing"))
 				area(c, p, tr("Rules"), &e.rules, tr("One a line; none, the settings'."))
 				area(c, p, "DNS", &e.dns, tr("DoH servers, one a line; none, the settings'."))
 
-				section(c, p, "04", tr("Expose"))
+				section(c, p, 4, tr("Expose"))
 				area(c, p, tr("Services"), &e.expose, "ssh = 192.168.1.1:22")
 			})
 		})
@@ -602,7 +602,7 @@ func (a *App) sheet(c *ui.Context, p *palette) {
 				if ui.Button(c, tr("Cancel")).Clicked() {
 					a.v.edit = nil
 				}
-				if ui.PrimaryButton(c, tr("Save")).Clicked() {
+				if primaryButton(c, tr("Save")).Clicked() {
 					a.commit(e)
 				}
 			})
@@ -625,9 +625,9 @@ func (a *App) share(c *ui.Context, p *palette) {
 	layer(c, "share", 0.32, &open, func(backdrop, panel ui.Element) {
 		panel.Width(pw).Padding(28).Gap(16)
 		if mobile { // a card, its shadow too much for a phone's frame
-			panel.Background(p.card).Radius(24)
+			framed(panel.Background(p.card).Radius(rad(24)), p)
 		} else {
-			panel.Background(p.paper).Border(1, p.rule).Radius(10).Shadow(0, 24, 64, 0, ui.RGBA(0, 0, 0, 0.22))
+			raised(panel.Background(p.paper).Border(1, p.rule).Radius(rad(10)), p, 6, 0, 24, 64, ui.RGBA(0, 0, 0, 0.22))
 		}
 		panel.Transition(ui.ElementTransition{Animation: &ui.Snappy, Enter: &ui.Motion{Scale: 0.96, Opacity: 0}, Exit: &ui.Motion{Scale: 0.98, Opacity: 0}})
 		link := n.Config.Link(n.Name)
@@ -635,7 +635,7 @@ func (a *App) share(c *ui.Context, p *palette) {
 		display(c, n.Name, 32).SingleLine()
 		qrCode(c, p, link).AlignSelf(ui.Center).Margin(4, 0)
 		ui.Row(c).Gap(8).Children(func() {
-			ui.Icon(c, icon["lock"]).FontSize(12).TextColor(p.accent)
+			ui.Icon(c, icon["lock"]).FontSize(12).TextColor(p.hot)
 			ui.Text(c, tr("The link holds your private key: whoever has it connects as you.")).
 				FontSize(12).LineHeight(1.4).TextColor(p.muted).Shrink(1)
 		})
@@ -649,7 +649,7 @@ func (a *App) share(c *ui.Context, p *palette) {
 				mygo.Clipboard.Write(transfer.TextData(link), mygo.ClipboardOptions{Concealed: true})
 				a.toast(tr("Copied."))
 			}
-			if ui.PrimaryButton(c, tr("Done")).Clicked() {
+			if primaryButton(c, tr("Done")).Clicked() {
 				a.v.qr = ""
 			}
 		})
@@ -665,11 +665,11 @@ func qrCode(c *ui.Context, p *palette, s string) ui.Element {
 	code, err := qr.Encode(s, qr.M)
 	// Dark modules on light, whatever the theme: not every scanner reads
 	// a code inverted.
-	box := ui.Box(c).Size(side, side).Background(lightPalette.paper).Radius(6).Cache()
+	box := ui.Box(c).Size(side, side).Background(skins[0].light.paper).Radius(rad(6)).Cache()
 	if err != nil {
 		return box
 	}
-	ink := lightPalette.ink
+	ink := skins[0].light.ink
 	return box.Draw(func(pt *ui.Painter, r ui.Rect) {
 		n := code.Size + 8 // a quiet zone of four modules
 		m := r.W / float32(n)
@@ -702,7 +702,7 @@ func pageHead(c *ui.Context, p *palette, pg page, actions func()) {
 	}
 	ui.Row(c).Wrap().AlignItems(ui.End).Gap(12).Children(func() {
 		ui.Column(c).Grow(1).Gap(min(14, gap-4)).Children(func() {
-			label(c, "0"+strconv.Itoa(int(pg)+1)+" — "+tr(pages[pg].name)).TextColor(p.muted)
+			label(c, titled(int(pg)+1, tr(pages[pg].name))).TextColor(p.muted)
 			display(c, tr(pages[pg].name)+".", sz).NoWrap()
 		})
 		if actions != nil {
@@ -714,10 +714,10 @@ func pageHead(c *ui.Context, p *palette, pg page, actions func()) {
 }
 
 // section heads a part of a form: a number and a name over a rule.
-func section(c *ui.Context, p *palette, n, name string) {
+func section(c *ui.Context, p *palette, n int, name string) {
 	ui.Row(c).Gap(10).Margin(10, 0, 0, 0).Padding(0, 0, 8, 0).BorderWidth(0, 0, 1, 0).BorderColor(p.rule).Children(func() {
-		ui.Text(c, n).Font(mono).FontSize(10).TextColor(p.accent)
-		ui.Text(c, name).Font(serif).FontSize(20).LineHeight(1)
+		num(c, n, p.hot)
+		shown(ui.Text(c, name)).FontSize(20).LineHeight(1)
 	})
 }
 
@@ -737,7 +737,7 @@ func underline(c *ui.Context, p *palette, v *string) ui.Element {
 	in := ui.TextInputBase(c, v).FontSize(14).Padding(6, 0)
 	col := p.rule
 	if in.Focused() {
-		col = p.accent
+		col = p.hot
 	} else if in.Hovered() {
 		col = p.ink.Alpha(0.4)
 	}
@@ -759,7 +759,7 @@ func iconButton(c *ui.Context, p *palette, ic, name string) bool {
 	if mobile {
 		sz = 36
 	}
-	b := ui.Box(c.Key(ic)).Size(sz, sz).Radius(5).Center().Cursor(ui.CursorPointer).Focusable().Label(name).Tooltip(name)
+	b := ui.Box(c.Key(ic)).Size(sz, sz).Radius(rad(5)).Center().Cursor(ui.CursorPointer).Focusable().Label(name).Tooltip(name)
 	hot := b.Hovered()
 	b.Background(b.AnimateColor("bg", p.ink.Alpha(0.07*b2f(hot || b.Pressed())), ui.Snappy))
 	b.Children(func() {
@@ -785,7 +785,9 @@ func sheet(c *ui.Context, p *palette, panel ui.Element, narrow bool) {
 			Transition(ui.ElementTransition{Duration: 280 * time.Millisecond, Ease: ui.EaseOut, Enter: &ui.Motion{X: w}, Exit: &ui.Motion{X: w}})
 		return
 	}
-	panel.Width(480).FillHeight().Background(p.paper).BorderWidth(0, 0, 0, 1).BorderColor(p.rule).
-		Shadow(-12, 0, 48, 0, ui.RGBA(0, 0, 0, 0.14)).
-		Transition(ui.ElementTransition{Animation: &ui.Smooth, Enter: &ui.Motion{X: 48, Opacity: 0}, Exit: &ui.Motion{X: 48, Opacity: 0}})
+	panel.Width(480).FillHeight().Background(p.paper).BorderWidth(0, 0, 0, cur.stroke).BorderColor(p.rule)
+	if cur.depth == soft {
+		panel.Shadow(-12, 0, 48, 0, ui.RGBA(0, 0, 0, 0.14))
+	}
+	panel.Transition(ui.ElementTransition{Animation: &ui.Smooth, Enter: &ui.Motion{X: 48, Opacity: 0}, Exit: &ui.Motion{X: 48, Opacity: 0}})
 }

@@ -2,6 +2,7 @@ package gui
 
 import (
 	"embed"
+	"fmt"
 	"io/fs"
 	"path"
 	"runtime"
@@ -17,14 +18,13 @@ import (
 var mobile = runtime.GOOS == "android"
 
 // The look is a printed page: ink on paper, set in a sans for what is read
-// and a serif for what is shown, and one color, vermilion, for what is
-// live. Hairlines divide; nothing glows.
+// and a display face for what is shown, and one color for what is live.
+// The skin (skin.go) chooses the paper, the ink, the faces and how much
+// anything stands off the page; the layout is the same in each.
 
-const (
-	sans  = "Geist"
-	mono  = "Geist Mono"
-	serif = "Instrument Serif, Noto Serif SC, Noto Serif CJK SC, Songti SC, SimSun"
-)
+// The families of the skin set (setSkin): what is read, figures and code,
+// and what is shown.
+var sans, mono, serif string
 
 //go:embed fonts/*.ttf
 var fonts embed.FS
@@ -61,50 +61,33 @@ var icon = func() map[string]*ui.SVG {
 	return m
 }()
 
-// palette is the colors beyond the theme's.
+// palette is the colors beyond the theme's, of a skin, light or dark.
 type palette struct {
 	paper, sheet, card, ink, muted, faint, rule, accent, danger ui.Color
+	hot                                                         ui.Color // the accent as text or an icon, where the accent is too pale to read
+	onAccent                                                    ui.Color // text and marks on the accent
+	good                                                        ui.Color // a latency that is good
+	down                                                        ui.Color // the chart's download, under the upload in the accent
+	dark                                                        bool
 }
 
-var (
-	lightPalette = palette{
-		paper:  ui.Hex("#F4F2EC"),
-		sheet:  ui.Hex("#EAE7DF"),
-		card:   ui.Hex("#FCFBF8"),
-		ink:    ui.Hex("#121211"),
-		muted:  ui.Hex("#74726B"),
-		faint:  ui.RGBA(18, 18, 17, 0.08),
-		rule:   ui.RGBA(18, 18, 17, 0.16),
-		accent: ui.Hex("#FF4D00"),
-		danger: ui.Hex("#C8281E"),
-	}
-	darkPalette = palette{
-		paper:  ui.Hex("#22211E"),
-		sheet:  ui.Hex("#2C2B27"),
-		card:   ui.Hex("#2B2A26"),
-		ink:    ui.Hex("#EDEBE5"),
-		muted:  ui.Hex("#9B998F"),
-		faint:  ui.RGBA(237, 235, 229, 0.07),
-		rule:   ui.RGBA(237, 235, 229, 0.15),
-		accent: ui.Hex("#FF5A14"),
-		danger: ui.Hex("#FF6B5E"),
-	}
-)
-
-// look sets the theme of the frame, from the system's light or dark, and
-// returns the palette.
+// look sets the theme of the frame, in the skin, from the system's light
+// or dark, and returns the palette.
 func look(c *ui.Context) *palette {
 	base := c.Theme()
-	p := &lightPalette
+	p := &cur.light
 	if base.Dark {
-		p = &darkPalette
+		p = &cur.dark
 	}
 	t := *base.WithAccent(p.accent)
 	t.Background, t.Surface = p.paper, p.sheet
 	t.SurfaceHover, t.SurfacePressed = p.sheet.Mix(p.ink, 0.05), p.sheet.Mix(p.ink, 0.1)
 	t.Border = p.rule
+	if cur.depth == hard { // controls framed in ink
+		t.Border = p.ink
+	}
 	t.Text, t.TextMuted = p.ink, p.muted
-	t.AccentText = ui.Hex("#121211")
+	t.AccentText = p.onAccent
 	t.Danger = p.danger
 	t.Selection = p.accent.Alpha(0.22)
 	t.Focus = p.accent
@@ -112,7 +95,7 @@ func look(c *ui.Context) *palette {
 	t.Inverse, t.InverseText = p.ink, p.paper
 	t.Font = sans + ", system-ui"
 	t.FontSize = 13
-	t.Radius = 6
+	t.Radius = rad(6)
 	t.Scrollbar = p.ink.Alpha(0.22)
 	c.SetTheme(&t)
 	return p
@@ -120,18 +103,24 @@ func look(c *ui.Context) *palette {
 
 // The type scale.
 
-// display is a headline of the serif.
+// display is a headline of the skin's display face.
 func display(c *ui.Context, s string, size float32) ui.Element {
 	lh := float32(1)
 	if zh {
 		lh = 1.15 // its glyphs fill the em
 	}
-	return ui.Text(c, s).Font(serif).FontSize(size).LineHeight(lh).LetterSpacing(-size * 0.01)
+	return shown(ui.Text(c, s)).FontSize(size).LineHeight(lh).LetterSpacing(size * cur.track)
 }
 
-// slant sets e in italics, but for Chinese, which has none.
+// shown sets e in the display face, at the skin's weight.
+func shown(e ui.Element) ui.Element {
+	return e.Font(serif).FontWeight(cur.weight)
+}
+
+// slant sets e in italics, where the skin's face has them, but for
+// Chinese, which has none.
 func slant(e ui.Element) ui.Element {
-	if zh {
+	if zh || !cur.italic {
 		return e
 	}
 	return e.Italic()
@@ -139,7 +128,38 @@ func slant(e ui.Element) ui.Element {
 
 // label is the small capitals over a figure or a section.
 func label(c *ui.Context, s string) ui.Element {
+	if cur.serifLabels {
+		return ui.Text(c, s).Font(serif).FontWeight(cur.weight).FontSize(12).LetterSpacing(1.2).NoWrap()
+	}
 	return ui.Text(c, strings.ToUpper(s)).Font(mono).FontSize(10).LetterSpacing(0.8).NoWrap()
+}
+
+// numerals are the Chinese capitals a skin may number in.
+var numerals = [...]string{"零", "壹", "贰", "叁", "肆", "伍", "陆", "柒", "捌", "玖"}
+
+// ord is n as a page or a section is numbered: 01, or in the skin's
+// numerals.
+func ord(n int) string {
+	if cur.numerals && n >= 0 && n < len(numerals) {
+		return numerals[n]
+	}
+	return fmt.Sprintf("%02d", n)
+}
+
+// titled is a label of a numbered page or section: its number and name.
+func titled(n int, name string) string {
+	if cur.numerals {
+		return ord(n) + "　" + name
+	}
+	return ord(n) + " — " + name
+}
+
+// num is a section's number, small, in the color given.
+func num(c *ui.Context, n int, col ui.Color) ui.Element {
+	if cur.numerals {
+		return ui.Text(c, ord(n)).Font(serif).FontSize(13).TextColor(col).NoWrap()
+	}
+	return ui.Text(c, ord(n)).Font(mono).FontSize(10).TextColor(col).NoWrap()
 }
 
 // figure is a number that changes, its digits of one width.
@@ -150,7 +170,13 @@ func figure(c *ui.Context, s string, size float32) ui.Element {
 
 // hairline is a rule across its parent.
 func hairline(c *ui.Context, p *palette) ui.Element {
-	return ui.Box(c).Height(1).Background(p.rule)
+	if cur.double { // thick over thin, as a block-printed book's
+		return ui.Column(c).Gap(2.5).Children(func() {
+			ui.Box(c).Height(1.6).Background(p.rule)
+			ui.Box(c).Height(0.6).Background(p.rule)
+		})
+	}
+	return ui.Box(c).Height(cur.line).Background(p.rule)
 }
 
 // marker is the identity of a mark that slides from one choice to the
@@ -181,10 +207,14 @@ func choice(c *ui.Context, p *palette, key any, sel int, labels ...string) (int,
 			it.Children(func() {
 				ui.Text(c, l).FontSize(13).FontWeight(500).TextColor(ink).Margin(5, 0, 0, 0)
 				if i == sel {
-					ui.Box(c.Key("mark")).Height(2).Background(p.accent).
+					mark, h := p.accent, float32(2)
+					if cur.depth == hard {
+						mark, h = p.ink, 3
+					}
+					ui.Box(c.Key("mark")).Height(h).Background(mark).
 						Transition(ui.ElementTransition{Animation: &ui.Snappy, Match: marker{key}})
 				} else {
-					ui.Box(c).Height(2)
+					ui.Box(c).Height(2 + b2f(cur.depth == hard))
 				}
 			})
 			if it.Clicked() && i != sel {

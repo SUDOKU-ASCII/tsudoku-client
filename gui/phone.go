@@ -111,7 +111,7 @@ func body(c *ui.Context, f func()) {
 
 // card is a rounded surface on the paper.
 func card(c *ui.Context, p *palette) ui.Element {
-	return ui.Column(c).FillWidth().Background(p.card).Radius(20)
+	return raised(ui.Column(c).FillWidth().Background(p.card).Radius(rad(20)), p, 4, 0, 0, 0, ui.Transparent)
 }
 
 // tabBar is the tabs at the foot of the screen, the chosen one's icon in
@@ -121,24 +121,38 @@ func (a *App) tabBar(c *ui.Context, p *palette) {
 	if bottom > keyboardUp {
 		return
 	}
-	cur := tabOf(a.v.page)
-	ui.Row(c).FillWidth().Shrink(0).Padding(0, 8, bottom, 8).Margin(0, 0, -bottom, 0).
-		Background(p.card).Role(ui.RoleTabList).Children(func() {
+	chosen := tabOf(a.v.page)
+	bar := ui.Row(c).FillWidth().Shrink(0).Padding(0, 8, bottom, 8).Margin(0, 0, -bottom, 0).
+		Background(p.card).Role(ui.RoleTabList)
+	if cur.depth == hard {
+		bar.BorderWidth(cur.stroke, 0, 0, 0).BorderColor(p.ink)
+	}
+	bar.Children(func() {
 		for i, t := range tabs {
-			on := i == cur
+			on := i == chosen
 			it := ui.Column(c.Key(i)).Grow(1).Basis(0).Height(76).AlignItems(ui.Center).Justify(ui.Center).Gap(5).
 				Focusable().Role(ui.RoleTab).Label(tr(t.name)).Checked(on)
 			pill, ink, weight := ui.Transparent, p.muted, 500
+			block := on && cur.depth == hard // neobrutalism's: the accent, framed
 			if on {
 				pill, ink, weight = p.accent.Alpha(0.14), p.ink, 600
+				if block {
+					pill = p.accent
+				}
 			} else if it.Pressed() {
 				pill = p.ink.Alpha(0.06)
 			}
 			it.Children(func() {
-				ui.Box(c).Size(60, 32).Radius(16).Center().Background(it.AnimateColor("pill", pill, ui.Smooth)).Children(func() {
+				pb := ui.Box(c).Size(60, 32).Radius(rad(16)).Center().Background(it.AnimateColor("pill", pill, ui.Smooth))
+				if block {
+					pb.Border(cur.stroke, p.ink)
+				}
+				pb.Children(func() {
 					ic := ink
-					if on {
-						ic = p.accent
+					if block {
+						ic = p.onAccent
+					} else if on {
+						ic = p.hot
 					}
 					ui.Icon(c, icon[t.icon]).FontSize(20).TextColor(ic)
 				})
@@ -165,7 +179,10 @@ func (a *App) appBar(c *ui.Context, p *palette, back bool, name, note string, ac
 			}
 			ui.Box(c).Margin(0, 0, 0, -edge)
 		}
-		ui.Text(c, name).FontSize(24).FontWeight(650).LetterSpacing(-0.4).SingleLine().Shrink(1)
+		head(c, name, 24).SingleLine().Shrink(1)
+		if !back && name == "tsudoku" {
+			ui.Box(c).AlignSelf(ui.Center).Children(func() { brandMark(c, p, 24) })
+		}
 		if note != "" {
 			ui.Text(c, note).FontSize(13).TextColor(p.muted).SingleLine().Margin(4, 0, 0, 0)
 		}
@@ -179,7 +196,7 @@ func (a *App) appBar(c *ui.Context, p *palette, back bool, name, note string, ac
 // tap is an icon that acts, as big as a finger; off, it is faint and does
 // nothing.
 func tap(c *ui.Context, p *palette, ic, name string, on bool) bool {
-	b := ui.Box(c.Key(ic)).Size(44, 44).Radius(22).Center().Focusable().Label(name).Disabled(!on)
+	b := ui.Box(c.Key(ic)).Size(44, 44).Radius(rad(22)).Center().Focusable().Label(name).Disabled(!on)
 	if on && b.Pressed() {
 		b.Background(p.ink.Alpha(0.08))
 	}
@@ -195,13 +212,18 @@ func tap(c *ui.Context, p *palette, ic, name string, on bool) bool {
 func seg(c *ui.Context, p *palette, key any, sel int, labels ...string) (int, bool) {
 	changed := false
 	c = c.Key(key)
-	ui.Row(c).FillWidth().Height(40).Padding(3).Radius(13).Background(p.ink.Alpha(0.055)).Children(func() {
+	framed(ui.Row(c).FillWidth().Height(40).Padding(3).Radius(rad(13)).Background(p.ink.Alpha(0.055)), p).Children(func() {
 		for i, l := range labels {
-			it := ui.Box(c.Key(i)).Grow(1).Basis(0).AlignSelf(ui.Stretch).Center().Radius(10).Focusable().Role(ui.RoleTab).Label(l).Checked(i == sel)
+			it := ui.Box(c.Key(i)).Grow(1).Basis(0).AlignSelf(ui.Stretch).Center().Radius(rad(10)).Focusable().Role(ui.RoleTab).Label(l).Checked(i == sel)
 			bg := p.card.Alpha(0)
 			if i == sel {
 				bg = p.card
-				it.Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.08))
+				switch cur.depth {
+				case soft:
+					it.Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.08))
+				case hard:
+					it.Border(cur.stroke, p.ink)
+				}
 			}
 			it.Background(it.AnimateColor("bg", bg, ui.Smooth))
 			it.Children(func() {
@@ -284,7 +306,7 @@ func (a *App) homeState(c *ui.Context, p *palette) {
 	card(c, p).Background(bg).Children(func() {
 		ui.Row(c).FillWidth().Padding(18, 18, 16, 20).Gap(12).AlignItems(ui.Center).Children(func() {
 			ui.Column(c).Grow(1).Shrink(1).Gap(4).Children(func() {
-				ui.Text(c, tr(states[s.phase])).FontSize(26).FontWeight(650).LetterSpacing(-0.5).SingleLine()
+				head(c, tr(states[s.phase]), 26).SingleLine()
 				sub := tr("Tap to connect")
 				switch {
 				case s.phase == running && !s.since.IsZero():
@@ -309,18 +331,18 @@ func (a *App) homeState(c *ui.Context, p *palette) {
 func (a *App) homeNode(c *ui.Context, p *palette) {
 	s := a.ses
 	n := a.st.Node(a.st.Current)
-	pick := ui.Row(c).FillWidth().Padding(14, 16, 16, 20).Gap(12).AlignItems(ui.Center).Radius(0, 0, 20, 20).
+	pick := ui.Row(c).FillWidth().Padding(14, 16, 16, 20).Gap(12).AlignItems(ui.Center).Radius(0, 0, rad(20), rad(20)).
 		Focusable().Role(ui.RoleButton).Label(tr("Nodes"))
 	if pick.Pressed() {
 		pick.Background(p.ink.Alpha(0.04))
 	}
 	pick.Children(func() {
-		ui.Box(c).Size(36, 36).Radius(12).Center().Background(p.ink.Alpha(0.05)).Children(func() {
+		ui.Box(c).Size(36, 36).Radius(rad(12)).Center().Background(p.ink.Alpha(0.05)).Children(func() {
 			ui.Icon(c, icon["server"]).FontSize(17).TextColor(p.ink)
 		})
 		ui.Column(c).Grow(1).Shrink(1).Gap(3).Children(func() {
 			if n == nil {
-				ui.Text(c, tr("Add a node to begin →")).FontSize(15).FontWeight(600).TextColor(p.accent)
+				ui.Text(c, tr("Add a node to begin →")).FontSize(15).FontWeight(600).TextColor(p.hot)
 				return
 			}
 			ui.Text(c, n.Name).FontSize(15).FontWeight(600).SingleLine()
@@ -351,7 +373,7 @@ func (a *App) homeNode(c *ui.Context, p *palette) {
 // latency is a delay in a chip of its color.
 func latency(c *ui.Context, p *palette, s string, col ui.Color) {
 	ui.Text(c, s).FontSize(12).FontWeight(600).FontFeatures("tnum").TextColor(col).NoWrap().
-		Padding(4, 9).Radius(9).Background(col.Alpha(0.1))
+		Padding(4, 9).Radius(rad(9)).Background(col.Alpha(0.1))
 }
 
 // msColor is a delay's color: good, slow, or bad.
@@ -360,9 +382,9 @@ func msColor(p *palette, ms int) ui.Color {
 	case ms >= 800:
 		return p.danger
 	case ms >= 300:
-		return p.accent
+		return p.hot
 	}
-	return ui.Hex("#2E9E5B")
+	return p.good
 }
 
 // homeTraffic is the speeds now over the last minute of them.
@@ -372,7 +394,7 @@ func (a *App) homeTraffic(c *ui.Context, p *palette) {
 	ui.Row(c).FillWidth().Gap(18).AlignItems(ui.Baseline).Children(func() {
 		caption(c, p, tr("Traffic")).Grow(1)
 		phoneSpeed(c, p, "arrow-down", float64(cur.down), p.ink)
-		phoneSpeed(c, p, "arrow-up", float64(cur.up), p.accent)
+		phoneSpeed(c, p, "arrow-up", float64(cur.up), p.hot)
 	})
 	box := ui.Box(c).Grow(1).Margin(14, 0, 0, 0).Cache()
 	peak := float32(0)
@@ -465,7 +487,7 @@ func (a *App) phoneNodes(c *ui.Context, p *palette) {
 					if ui.Button(c, tr("Paste link")).Clicked() {
 						a.paste(mygo.Clipboard.ReadText())
 					}
-					if ui.PrimaryButton(c, tr("Add node")).Clicked() {
+					if primaryButton(c, tr("Add node")).Clicked() {
 						a.v.edit = newEditor(nil)
 					}
 				})
@@ -504,10 +526,14 @@ func (a *App) phoneNodeRow(c *ui.Context, p *palette, n *profile.Node, on bool) 
 	if on {
 		bg = p.card.Mix(p.accent, 0.08)
 	}
-	row := ui.Row(c).FillWidth().Height(68).Padding(0, 6, 0, 16).Gap(12).AlignItems(ui.Center).Radius(18).
-		Background(bg).Focusable().Label(n.Name)
+	row := framed(ui.Row(c).FillWidth().Height(68).Padding(0, 6, 0, 16).Gap(12).AlignItems(ui.Center).Radius(rad(18)).
+		Background(bg).Focusable().Label(n.Name), p)
 	if on {
-		row.Border(1.5, p.accent.Alpha(0.55))
+		if cur.depth == hard {
+			row.Shadow(3, 3, 0, 0, p.ink)
+		} else {
+			row.Border(1.5, p.accent.Alpha(0.55))
+		}
 	} else if row.Pressed() {
 		row.Background(p.card.Mix(p.ink, 0.04))
 	}
@@ -551,12 +577,12 @@ func (a *App) nodeMenu(c *ui.Context, p *palette) {
 	open := a.v.menuOpen
 	layer(c, "menu", 0.32, &open, func(backdrop, panel ui.Element) {
 		backdrop.AlignItems(ui.Stretch).Justify(ui.End)
-		panel.FillWidth().Padding(8, 12, bottom+12).Background(p.card).Radius(28, 28, 0, 0).
+		framed(panel, p).FillWidth().Padding(8, 12, bottom+12).Background(p.card).Radius(rad(28), rad(28), 0, 0).
 			Transition(ui.ElementTransition{Animation: &ui.Snappy, Enter: &ui.Motion{Y: 280}, Exit: &ui.Motion{Y: 280}})
-		ui.Box(c).Size(36, 4).Radius(2).Background(p.rule).AlignSelf(ui.Center).Margin(0, 0, 16, 0)
+		ui.Box(c).Size(36, 4).Radius(rad(2)).Background(p.rule).AlignSelf(ui.Center).Margin(0, 0, 16, 0)
 		ui.Text(c, n.Name).FontSize(20).FontWeight(650).SingleLine().Margin(0, 12, 12)
 		item := func(name, ic string, col ui.Color, do func()) {
-			r := ui.Row(c.Key(name)).FillWidth().Height(54).Gap(16).AlignItems(ui.Center).Padding(0, 12).Radius(14).
+			r := ui.Row(c.Key(name)).FillWidth().Height(54).Gap(16).AlignItems(ui.Center).Padding(0, 12).Radius(rad(14)).
 				Focusable().Role(ui.RoleButton).Label(name)
 			if r.Pressed() {
 				r.Background(p.ink.Alpha(0.05))
@@ -651,7 +677,7 @@ func phoneLog(c *ui.Context, p *palette, l *ctl.Log) {
 	case 0:
 		col = p.muted.Alpha(0.6)
 	case 2:
-		col = p.accent
+		col = p.hot
 	case 3:
 		col = p.danger
 	}
@@ -706,12 +732,12 @@ func (a *App) phoneConn(c *ui.Context, p *palette, cn *ctl.Connection, i int, no
 	col := p.muted
 	switch cn.Route {
 	case "proxy":
-		col = p.accent
+		col = p.hot
 	case "reject":
 		col = p.danger
 	}
 	ui.Column(c).FillWidth().Padding(0, edge, 8).Children(func() {
-		ui.Row(c).FillWidth().Height(64).Padding(0, 4, 0, 16).Gap(8).AlignItems(ui.Center).Radius(16).Background(p.card).Children(func() {
+		framed(ui.Row(c).FillWidth().Height(64).Padding(0, 4, 0, 16).Gap(8).AlignItems(ui.Center).Radius(rad(16)).Background(p.card), p).Children(func() {
 			ui.Column(c).Grow(1).Shrink(1).Gap(4).Children(func() {
 				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, t[0]).FontSize(14).FontWeight(600).SingleLine().Grow(1).Shrink(1)
@@ -810,6 +836,11 @@ func (a *App) phoneSettings(c *ui.Context, p *palette, s *profile.Settings, d *p
 						a.save()
 					}
 				})
+				group(c, p, tr("Skin"), func() {
+					ui.Column(c).FillWidth().Padding(16, 0).Children(func() {
+						a.skinPicker(c, p, 3)
+					})
+				})
 				group(c, p, tr("Proxy"), func() {
 					prow(c, p, tr("Port"), "", false, func() {
 						underline(c, p, &d.port).Font(mono).Width(96).TextAlign(ui.End).
@@ -906,7 +937,7 @@ func (a *App) phoneSettings(c *ui.Context, p *palette, s *profile.Settings, d *p
 					if ui.Button(c, tr("Revert")).Clicked() {
 						*d = saved
 					}
-					if ui.PrimaryButton(c, tr("Apply")).Clicked() {
+					if primaryButton(c, tr("Apply")).Clicked() {
 						a.apply(*d)
 					}
 				})

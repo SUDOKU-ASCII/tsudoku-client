@@ -163,7 +163,7 @@ func routeChip(c *ui.Context, p *palette, route string) {
 	col := p.muted
 	switch route {
 	case "proxy":
-		col = p.accent
+		col = p.hot
 	case "reject":
 		col = p.danger
 	}
@@ -176,6 +176,6 @@ func routeChip(c *ui.Context, p *palette, route string) {
 // empty is the note of a list with nothing in it.
 func empty(c *ui.Context, p *palette, s string) {
 	ui.Column(c).Fill().Center().Padding(48).Children(func() {
-		slant(ui.Text(c, s).Font(serif)).FontSize(22).TextColor(p.muted)
+		slant(shown(ui.Text(c, s))).FontSize(22).TextColor(p.muted)
 	})
 }

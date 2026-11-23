@@ -93,7 +93,7 @@ func (a *App) settingsPage(c *ui.Context, p *palette) {
 				a.proxyPrefs(c, p, s, d)
 				a.tunPrefs(c, p, s, d)
 				a.apiPrefs(c, p, s, d)
-				part(c, p, "05", tr("Logs"), func() {
+				part(c, p, 5, tr("Logs"), func() {
 					row(c, p, tr("Level"), "", func() {
 						if l, ok := choice(c, p, "log", logIndex(s.Log), tr("Errors"), tr("Warnings"), tr("Info"), tr("Debug")); ok {
 							a.setLog(logLevels[l])
@@ -118,7 +118,7 @@ func (a *App) settingsPage(c *ui.Context, p *palette) {
 					if ui.Button(c, tr("Revert")).Clicked() {
 						*d = saved
 					}
-					if ui.PrimaryButton(c, tr("Apply")).Clicked() {
+					if primaryButton(c, tr("Apply")).Clicked() {
 						a.apply(*d)
 					}
 				})
@@ -130,7 +130,7 @@ func (a *App) settingsPage(c *ui.Context, p *palette) {
 }
 
 func (a *App) general(c *ui.Context, p *palette, s *profile.Settings) {
-	part(c, p, "01", tr("General"), func() {
+	part(c, p, 1, tr("General"), func() {
 		row(c, p, tr("Language"), "", func() {
 			if i, ok := choice(c, p, "lang", index(langs[:], s.Lang), tr("System"), "English", "中文"); ok {
 				s.Lang = langs[i]
@@ -145,6 +145,10 @@ func (a *App) general(c *ui.Context, p *palette, s *profile.Settings) {
 				setTheme(s.Theme)
 				a.save()
 			}
+		})
+		ui.Column(c.Key("skin")).Padding(16, 0).Gap(14).BorderWidth(0, 0, 1, 0).BorderColor(p.faint).Children(func() {
+			name(c, tr("Skin"), tr("A school of design, in its own colors, light and dark."))
+			a.skinPicker(c, p, 0)
 		})
 		if !mobile {
 			row(c, p, tr("Open at login"), "", func() {
@@ -168,7 +172,7 @@ func (a *App) general(c *ui.Context, p *palette, s *profile.Settings) {
 }
 
 func (a *App) proxyPrefs(c *ui.Context, p *palette, s *profile.Settings, d *prefs) {
-	part(c, p, "02", tr("Proxy"), func() {
+	part(c, p, 2, tr("Proxy"), func() {
 		row(c, p, tr("Port"), "", func() {
 			underline(c, p, &d.port).Font(mono).Width(96).TextAlign(ui.End).
 				Placeholder(strconv.Itoa(profile.DefaultPort)).Label(tr("Port")).
@@ -198,7 +202,7 @@ func (a *App) proxyPrefs(c *ui.Context, p *palette, s *profile.Settings, d *pref
 }
 
 func (a *App) tunPrefs(c *ui.Context, p *palette, s *profile.Settings, d *prefs) {
-	part(c, p, "03", tr("TUN & DNS"), func() {
+	part(c, p, 3, tr("TUN & DNS"), func() {
 		row(c, p, tr("TUN"), "", func() {
 			on := s.TUN
 			if ui.Switch(c, &on).Label(tr("TUN")).Changed() {
@@ -238,7 +242,7 @@ func (a *App) tunPrefs(c *ui.Context, p *palette, s *profile.Settings, d *prefs)
 }
 
 func (a *App) apiPrefs(c *ui.Context, p *palette, s *profile.Settings, d *prefs) {
-	part(c, p, "04", tr("External API"), func() {
+	part(c, p, 4, tr("External API"), func() {
 		row(c, p, tr("Listen"), "", func() {
 			slot(c, func() {
 				underline(c, p, &d.listen).Font(mono).Grow(1).Placeholder("127.0.0.1:9090").Label(tr("Listen")).
@@ -301,7 +305,7 @@ func (a *App) apiPrefs(c *ui.Context, p *palette, s *profile.Settings, d *prefs)
 }
 
 func (a *App) about(c *ui.Context, p *palette) {
-	part(c, p, "06", tr("About"), func() {
+	part(c, p, 6, tr("About"), func() {
 		version := mygo.App.Version()
 		if version == "" {
 			version = "dev"
@@ -381,6 +385,8 @@ func (a *App) importBackup() {
 			*a.st = *st
 			setLang(a.st.Settings.Lang)
 			setTheme(a.st.Settings.Theme)
+			setSkin(a.st.Settings.Skin)
+			a.win.SetBackgroundColor(cur.background())
 			a.v.prefs = nil
 			a.v.rulesDirty = false
 			mygo.Haptics.Light()
@@ -503,7 +509,7 @@ func (a *App) appsSheet(c *ui.Context, p *palette) {
 
 		if pk.mode == 0 {
 			ui.Column(c).Grow(1).Center().Padding(32).Children(func() {
-				slant(ui.Text(c, tr("All apps go through the VPN (recommended).")).Font(serif)).
+				slant(shown(ui.Text(c, tr("All apps go through the VPN (recommended).")))).
 					FontSize(22).TextColor(p.muted).TextAlign(ui.Center)
 			})
 		} else {
@@ -579,7 +585,7 @@ func (a *App) appsSheet(c *ui.Context, p *palette) {
 			if ui.Button(c, tr("Cancel")).Clicked() {
 				a.v.apps = nil
 			}
-			if ui.PrimaryButton(c, tr("Save")).Clicked() {
+			if primaryButton(c, tr("Save")).Clicked() {
 				var list []string
 				for pkg := range pk.picked {
 					list = append(list, pkg)
@@ -617,12 +623,12 @@ func (a *App) chooseFolder(d *prefs) {
 
 // part is a section of the settings: its number and name to the left, its
 // rows to the right; stacked on an upright tablet.
-func part(c *ui.Context, p *palette, n, title string, rows func()) {
+func part(c *ui.Context, p *palette, n int, title string, rows func()) {
 	if medium(c) {
 		ui.Column(c.Key(n)).Padding(24, 0, 4).Gap(6).Children(func() {
 			ui.Row(c).Gap(8).Padding(0, 0, 6).BorderWidth(0, 0, 1, 0).BorderColor(p.rule).AlignItems(ui.Baseline).Children(func() {
-				ui.Text(c, n).Font(mono).FontSize(10).TextColor(p.accent)
-				ui.Text(c, title).Font(serif).FontSize(22).LineHeight(1.05)
+				num(c, n, p.hot)
+				shown(ui.Text(c, title)).FontSize(22).LineHeight(1.05)
 			})
 			ui.Column(c).Children(rows)
 		})
@@ -630,8 +636,8 @@ func part(c *ui.Context, p *palette, n, title string, rows func()) {
 	}
 	ui.Row(c.Key(n)).Padding(28, 0, 8).Gap(32).AlignItems(ui.Start).Children(func() {
 		ui.Column(c).Width(188).Gap(8).Padding(16, 0, 0).Children(func() {
-			ui.Text(c, n).Font(mono).FontSize(10).TextColor(p.accent)
-			ui.Text(c, title).Font(serif).FontSize(24).LineHeight(1.05)
+			num(c, n, p.hot)
+			shown(ui.Text(c, title)).FontSize(24).LineHeight(1.05)
 		})
 		ui.Column(c).Grow(1).Basis(0).Children(rows)
 	})
