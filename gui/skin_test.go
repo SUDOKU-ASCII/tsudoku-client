@@ -86,3 +86,34 @@ func TestSkinOf(t *testing.T) {
 		}
 	}
 }
+
+// In each skin the page takes the pointer: nothing a skin lays over the
+// paper, as 国风's grain, comes between it and what is clicked, on the
+// desktop's rail or the phone's tabs.
+func TestSkinsClick(t *testing.T) {
+	defer setSkin("")
+	for _, s := range skins {
+		setSkin(s.id)
+		for _, phone := range []bool{false, true} {
+			func() {
+				old := mobile
+				mobile = phone
+				defer func() { mobile = old }()
+				a := fakeApp(running)
+				w, h := 1040, 680
+				if phone {
+					w, h = 390, 844
+				}
+				tt := ui.NewTesterWith(a.view, w, h, ui.TesterOptions{})
+				tt.Frame()
+				if err := tt.Click(tr("Nodes")); err != nil {
+					t.Fatalf("%s (phone %v): %v", s.id, phone, err)
+				}
+				tt.Frame()
+				if a.v.page != pageNodes {
+					t.Errorf("%s (phone %v): a click on Nodes went nowhere", s.id, phone)
+				}
+			}()
+		}
+	}
+}

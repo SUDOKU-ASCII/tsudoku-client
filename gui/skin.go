@@ -400,12 +400,15 @@ func grain(pt *ui.Painter, r ui.Rect, p *palette) {
 	}
 }
 
-// paperGrain lays the skin's grain under the page, if it has one.
+// paperGrain lays the skin's grain under the page, if it has one: under
+// its siblings, as an absolute element paints over those in the flow, and
+// passing the pointer through to them.
 func paperGrain(c *ui.Context, p *palette) {
 	if !cur.grain {
 		return
 	}
-	ui.Box(c.Key("grain")).Absolute().Fill().Cache().Draw(func(pt *ui.Painter, r ui.Rect) { grain(pt, r, p) })
+	ui.Box(c.Key("grain")).Absolute().Fill().ZIndex(-1).PassThrough().Cache().
+		Draw(func(pt *ui.Painter, r ui.Rect) { grain(pt, r, p) })
 }
 
 // primaryButton is the button of the act a view is for, in the accent;
