@@ -5,11 +5,11 @@ go 1.27.3
 toolchain go1.27.4
 
 require (
-	github.com/SUDOKU-ASCII/tsudoku v0.0.0-20261123131619-6b0464e8cc3a
-	github.com/egoist/mygo v0.10.1-0.20261123085535-da81e0ca50f6
-	github.com/sagernet/quic-go v0.61.0-sing-box-mod.14
-	github.com/sagernet/sing v0.9.7-0.20261110095939-f545d0260412
-	github.com/sagernet/sing-tun v0.9.7-0.20261117043832-294efeca1ba7
+	github.com/SUDOKU-ASCII/tsudoku v0.0.0-20261207135320-6e7635a490d0
+	github.com/egoist/mygo v0.11.1
+	github.com/sagernet/quic-go v0.66.0-sing-box-mod.1
+	github.com/sagernet/sing v0.9.7-0.20261206004712-46da6330808e
+	github.com/sagernet/sing-tun v0.9.7-0.20261207093654-35c4fa56c3e7
 	go4.org/netipx v0.0.0-20260823151212-3075585bcbeb
 	golang.org/x/net v0.63.0
 	golang.org/x/sys v0.50.0
@@ -34,14 +34,14 @@ require (
 	github.com/quic-go/qpack v0.6.0 // indirect
 	github.com/sagernet/fswatch v0.1.2 // indirect
 	github.com/sagernet/gvisor v0.0.0-20260727.0-sing-box-mod.3 // indirect
-	github.com/sagernet/netlink v0.0.0-20261116064630-4ea47d5d44b1 // indirect
+	github.com/sagernet/netlink v0.0.0-20261125120807-b006b90aa077 // indirect
 	github.com/sagernet/nftables v0.3.0-mod.4.0.20261114074246-0b310c3e010b // indirect
 	github.com/sagernet/sing-quic v0.7.1 // indirect
 	github.com/ulikunitz/xz v0.5.15 // indirect
 	github.com/vishvananda/netns v0.0.5 // indirect
 	go.digitalxero.dev/rpm v0.3.4 // indirect
-	golang.org/x/crypto v0.59.0 // indirect
-	golang.org/x/exp v0.0.0-20261121134650-e1094eeca1b5 // indirect
+	golang.org/x/crypto v0.60.0 // indirect
+	golang.org/x/exp v0.0.0-20261206190424-7640f1e0f9bf // indirect
 	golang.org/x/image v0.48.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
