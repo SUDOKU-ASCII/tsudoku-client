@@ -177,7 +177,7 @@ func (a *App) general(p *palette) {
 				})
 		})
 		ui.Column().Style(s.Padding(16, 0), s.Gap(14), s.BorderWidth(0, 0, 1, 0), s.BorderColor(p.faint)).Children(func() {
-			name(p, tr("Skin"), tr("A school of design, in its own colors, light and dark."))
+			name(p, tr("Skin"), "")
 			a.skinPicker(p, 0)
 		})
 		if !mobile {
@@ -513,21 +513,17 @@ func (pk *appPicker) shownApps() []vpn.AppInfo {
 }
 
 func (a *App) appsSheet(p *palette) {
-	open := openOf(a.apps)
 	c := ui.Current()
-	ui.DialogBase(open, func(backdrop, panel ui.Element) {
-		pk := a.apps.Peek()
-		if pk == nil {
-			return
-		}
-		a.sheetStyle(p, backdrop, panel)
-		panel.Label(tr("Per-app proxy"))
+	sheet(a, p, a.apps, tr("Per-app proxy"), func(pk *appPicker, inTree bool) {
 		safe := c.SafeArea()
 		px := float32(28)
 		if a.v.phone {
 			px = 20
 		}
 		ui.Row().Style(s.Padding(0, px, 16), s.Align(s.End), s.Dynamic(func() s.Attr {
+			if inTree {
+				return s.PaddingTop(16)
+			}
 			return s.PaddingTop(max(safe.Get().Top+16, 24))
 		})).Children(func() {
 			ui.Column().Style(s.Grow(1), s.Shrink(1), s.Gap(8)).Children(func() {
@@ -592,6 +588,9 @@ func (a *App) appsSheet(p *palette) {
 		})
 		hairline(p)
 		ui.Row().Style(s.Padding(16, px, 20), s.Gap(8), s.Justify(s.End), s.Dynamic(func() s.Attr {
+			if inTree {
+				return s.Of()
+			}
 			return s.PaddingBottom(max(20, safe.Get().Bottom+12))
 		})).Children(func() {
 			button(tr("Cancel")).OnClick(func() { a.apps.Set(nil) })

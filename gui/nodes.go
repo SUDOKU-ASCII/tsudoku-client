@@ -486,6 +486,40 @@ const keyboardUp = 120
 // dim is the backdrop of what opens over the page.
 func dim(a float32) s.Attr { return s.Background(s.RGBA(10, 10, 9, a)) }
 
+// sheet shows body over the window's right side while v holds a value:
+// on a phone a page pushed over the page and its tabs, in the page's
+// tree, which scrolls and springs at its edges as cheaply as the page,
+// and which Android's back closes; elsewhere a dialog. Closing it sets v
+// back to its zero.
+func sheet[T comparable](a *App, p *palette, v *ui.Signal[T], name string, body func(item T, inTree bool)) {
+	var zero T
+	if a.v.phone {
+		size := ui.Current().Size()
+		ui.Show(func() bool { return v.Get() != zero }, func() {
+			item := v.Peek()
+			backKeys(func() { v.Set(zero) })
+			w := ui.Untrack(size.Get).Width
+			ui.Column().Role(ui.RoleDialog).Label(name).Style(
+				s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0), s.ZIndex(20),
+				s.Align(s.Stretch), s.Background(p.paper),
+				ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 260 * time.Millisecond, Ease: ui.EaseOut}}),
+				s.Enter(s.X(w)), s.Exit(s.X(w)),
+			).Children(func() { body(item, true) })
+		})
+		return
+	}
+	open := openOf(v)
+	ui.DialogBase(open, func(backdrop, panel ui.Element) {
+		item := v.Peek()
+		if item == zero {
+			return
+		}
+		a.sheetStyle(p, backdrop, panel)
+		panel.Label(name)
+		body(item, false)
+	})
+}
+
 // sheetStyle makes a panel a page over the window's right side: on a
 // phone all of it, sliding in whole, as a page pushed.
 func (a *App) sheetStyle(p *palette, backdrop, panel ui.Element) {
@@ -511,15 +545,8 @@ func (a *App) sheetStyle(p *palette, backdrop, panel ui.Element) {
 
 // editSheet is the editor, a sheet over the right of the window.
 func (a *App) editSheet(p *palette) {
-	open := openOf(a.edit)
 	c := ui.Current()
-	ui.DialogBase(open, func(backdrop, panel ui.Element) {
-		e := a.edit.Peek()
-		if e == nil {
-			return
-		}
-		a.sheetStyle(p, backdrop, panel)
-		panel.Label(tr("Edit node"))
+	sheet(a, p, a.edit, tr("Edit node"), func(e *editor, inTree bool) {
 		safe := c.SafeArea()
 		bar := c.TitleBar()
 		px := float32(32)
@@ -528,7 +555,10 @@ func (a *App) editSheet(p *palette) {
 		}
 		ui.Row().Style(s.Padding(0, px, 20), s.Align(s.End), s.Dynamic(func() s.Attr {
 			top := max(bar.Get().Height, 28) + 8
-			if mobile {
+			switch {
+			case inTree:
+				top = 16
+			case mobile:
 				top = max(safe.Get().Top+16, 24)
 			}
 			return s.PaddingTop(top)
@@ -588,9 +618,8 @@ func (a *App) editSheet(p *palette) {
 						ui.NumberInput(e.padding, 0, 1, 0.05)
 					})
 				})
-				option(p, e.lowEntropy, tr("Low entropy"),
-					tr("Every byte with about 3 bits set, the handshake too, as the original sudoku's layout. Any server takes it."))
-				option(p, e.httpht, tr("Connect over HTTP"), tr("For networks that pass only the web."))
+				option(p, e.lowEntropy, tr("Low entropy"))
+				option(p, e.httpht, tr("Connect over HTTP"))
 				ui.Show(e.httpht, func() {
 					field(p, tr("Host"), e.host, func(in *ui.TextInputElement) {
 						in.Placeholder("https://cdn.example.com/path").Keyboard(ui.KeyboardURL).Capitalize(ui.CapitalizeNone).
@@ -608,6 +637,9 @@ func (a *App) editSheet(p *palette) {
 		})
 		hairline(p)
 		ui.Column().Style(s.Padding(16, px, 20), s.Gap(10), s.Dynamic(func() s.Attr {
+			if inTree {
+				return s.Of()
+			}
 			return s.PaddingBottom(max(20, safe.Get().Bottom+12))
 		})).Children(func() {
 			ui.Show(func() bool { return e.err.Get() != "" }, func() {
@@ -636,13 +668,12 @@ func (a *App) editSheet(p *palette) {
 	})
 }
 
-// option is a switch of the editor, its name and what it does beside it.
-func option(p *palette, on *ui.Signal[bool], name, hint string) {
-	ui.Row().Style(s.Gap(12), s.Align(s.Start)).Children(func() {
+// option is a switch of the editor, its name beside it.
+func option(p *palette, on *ui.Signal[bool], name string) {
+	ui.Row().Style(s.Gap(12), s.Align(s.Center)).Children(func() {
 		ui.Switch(on, "").Label(name)
 		ui.Column().Style(s.Grow(1), s.Shrink(1), s.Gap(2)).Children(func() {
 			ui.Text(name).Style(s.FontSize(13), s.FontWeight(s.Medium))
-			ui.Text(hint).Style(s.FontSize(12), s.LineHeight(1.4), s.TextColor(p.muted))
 		}).OnClick(func() { on.Set(!on.Peek()) })
 	})
 }

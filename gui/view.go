@@ -128,24 +128,40 @@ func (a *App) toasts(c *ui.Context) {
 }
 
 // backKey is Android's back: it goes back to the overview; only from
-// there does it leave. What is open over a page takes it first, as
-// Escape, and closes.
+// there does it leave. What is open over a page takes it first, and
+// closes. Android's back comes as Escape, then as the Back key if the
+// window left Escape; the window takes every Escape, so the page's back
+// is both, and only off the overview: with nothing to take it, the
+// system's back leaves the app, as its predictive back shows beforehand.
 func (a *App) backKey() {
 	if !mobile {
 		return
 	}
-	ui.Shortcut(0, ui.KeyBack, func() {
-		pg := a.page.Peek()
-		if pg == pageOverview {
-			return
-		}
-		mygo.Haptics.Selection()
-		if a.v.phone && (pg == pageRules || pg == pageUsage) {
-			a.goTo(pageSettings) // from a page of the settings, back to them
-			return
-		}
-		a.goTo(pageOverview)
+	ui.Show(func() bool { return a.page.Get() != pageOverview }, func() {
+		backKeys(a.back)
 	})
+}
+
+// backKeys has Android's back run fn, for as long as the component
+// calling it lasts.
+func backKeys(fn func()) {
+	ui.Shortcut(0, ui.KeyEscape, fn)
+	ui.Shortcut(0, ui.KeyBack, fn)
+}
+
+// back goes back a page: from a page of the settings to them, else to
+// the overview.
+func (a *App) back() {
+	pg := a.page.Peek()
+	if pg == pageOverview {
+		return
+	}
+	mygo.Haptics.Selection()
+	if a.v.phone && (pg == pageRules || pg == pageUsage) {
+		a.goTo(pageSettings)
+		return
+	}
+	a.goTo(pageOverview)
 }
 
 // desktop is the rail of the pages beside the page shown.

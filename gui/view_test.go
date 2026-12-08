@@ -432,3 +432,19 @@ func TestChinese(t *testing.T) {
 	}
 	a.setLanguage("en")
 }
+
+// Android's back, which comes as Escape, goes back from a page of the
+// settings to them.
+func TestPhoneEscapeBack(t *testing.T) {
+	withMobile(true, func() {
+		a := fakeApp(running)
+		a.page.Set(pageRules)
+		tt := ui.NewTesterWith(a.view, 390, 844, ui.TesterOptions{ReduceMotion: true})
+		tt.Frame()
+		tt.Key(0, ui.KeyEscape)
+		tt.Frame()
+		if a.page.Peek() != pageSettings {
+			t.Errorf("back on the rules went to %v", a.page.Peek())
+		}
+	})
+}

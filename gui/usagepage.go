@@ -135,11 +135,16 @@ func (a *App) usageChart(p *palette, data *ui.Memo[usageBars], phone bool) {
 	rise := ui.Keyframes(riseFrames, ui.KeyframeOptions{NonMotion: true})
 	ui.Watch(a.span.Get, func(_, _ int) { rise.Play(riseFrames, ui.KeyframeOptions{NonMotion: true}) })
 	hover := ui.NewSignal(-1)
-	top := ui.AnimateTo(func() float32 {
-		_, _, peak, _ := data.Get().totals()
+	scale := func(u usageBars) float32 {
+		_, _, peak, _ := u.totals()
 		unit := step(float32(peak) / 4)
 		return unit * float32(max(2, math.Ceil(float64(peak)/float64(unit))))
-	}, ui.Smooth)
+	}
+	top := ui.AnimateTo(func() float32 { return scale(data.Get()) }, ui.Smooth)
+	// Another span is another scale: it is there at once, and its bars
+	// rise into it, rather than the old scale's falling from the sky. The
+	// scale glides only as the hours fill.
+	ui.Watch(a.span.Get, func(_, _ int) { top.Jump(scale(data.Peek())) })
 	var box ui.Element
 	barAt := func(x float32) int {
 		n := len(data.Peek().bars)
@@ -220,8 +225,8 @@ func (a *App) drawUsage(pt *ui.Painter, r ui.Rect, p *palette, u usageBars, top,
 		w := slot - gap
 		// The bars rise in turn, the first starting first.
 		t := min(1, max(0, rise*1.6-float32(i)/float32(n)*0.6))
-		dh := chart.H * float32(b[1]) / max(top, 1) * t
-		uh := chart.H * float32(b[0]) / max(top, 1) * t
+		dh := min(chart.H, chart.H*float32(b[1])/max(top, 1)*t)
+		uh := min(chart.H-dh, chart.H*float32(b[0])/max(top, 1)*t)
 		ink, acc := p.down.Alpha(0.82), p.accent
 		if hover >= 0 && hover != i {
 			ink, acc = p.down.Alpha(0.22), p.accent.Alpha(0.35)

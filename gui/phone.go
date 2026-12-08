@@ -398,16 +398,9 @@ func (a *App) phoneNodes(p *palette) {
 	})
 	body(func() {
 		ui.Show(has, func() {
-			refreshing := ui.NewSignal(false)
-			ui.Watch(a.testing, func(on, _ bool) {
-				if !on {
-					refreshing.Set(false)
-				}
-			})
 			ui.List(a.nodeList, func(n profile.Node) string { return n.ID }, func(n profile.Node, _ ui.ListRow) {
 				a.phoneNode(p, n)
-			}).RowHeight(78).MoveAnimation(ui.Snappy).Style(s.Grow(1), s.Padding(0, 0, 12)).
-				PullToRefresh(refreshing, a.testAll)
+			}).RowHeight(78).MoveAnimation(ui.Snappy).Style(s.Grow(1), s.Padding(0, 0, 12))
 		}, func() {
 			ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(10), s.Padding(32)).Children(func() {
 				head(tr("No nodes yet."), 20)
@@ -421,16 +414,37 @@ func (a *App) phoneNodes(p *palette) {
 	})
 }
 
+// swipeTest is how far a node's card goes right before letting it go
+// tests the node.
+const swipeTest = 76
+
 // phoneNode is a node on a card: its name and server, its latency. A tap
-// chooses it, a long press or the dots open what else it does.
+// chooses it, a long press or the dots open what else it does, and a
+// swipe to the right tests it, the card springing back.
 func (a *App) phoneNode(p *palette, n profile.Node) {
 	on := func() bool { nd := a.node(); return nd != nil && nd.ID == n.ID }
+	at, shown := ui.NewSignal(ui.Point{}), ui.NewSignal(ui.Point{})
+	far := func() bool { return shown.Get().X >= swipeTest }
+	ui.Watch(far, func(f, was bool) {
+		if f && !was {
+			mygo.Haptics.Light()
+		}
+	})
 	ui.Column().Style(s.Width(s.Fill), s.Padding(0, edge, 10)).Children(func() {
+		// Behind the card, as it goes: the test, lit once far enough.
+		ui.Row().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(10), s.Left(edge), s.Right(edge), s.Radius(rad(18)),
+			s.Padding(0, 22), s.Gap(8), s.Align(s.Center), s.Background(p.ink.Alpha(0.06)), s.TextColor(p.muted),
+			s.When(far, s.Background(p.accent), s.TextColor(p.onAccent)), colorsTo,
+			ui.LiveOpacity(func() float32 { return min(1, shown.Get().X/24) }),
+		).Children(func() {
+			ui.Icon(icon["zap"]).Style(s.FontSize(18))
+			ui.Text(tr("Test")).Style(s.FontSize(13), s.FontWeight(s.Semibold))
+		})
 		r := ui.Row().Focusable().Role(ui.RoleButton).Label(n.Name).Style(
 			s.Width(s.Fill), s.Height(68), s.Padding(0, 6, 0, 16), s.Gap(12), s.Align(s.Center), s.Radius(rad(18)),
 			s.Background(p.card), s.BorderWidth(1.5), s.BorderColor(p.accent.Alpha(0)), framed(p),
-			s.Pressed(s.Background(p.cardPress), s.Scale(0.985)),
-			s.When(on, s.Background(p.tintNode), s.BorderColor(p.accent.Alpha(0.6))), snappy,
+			s.Pressed(s.Background(p.cardPress)),
+			s.When(on, s.Background(p.tintNode), s.BorderColor(p.accent.Alpha(0.6))), colorsTo,
 		)
 		if cur.depth == puffy {
 			r.Style(s.When(on, s.BorderColor(p.hot.Alpha(0.5)), s.Shadow(s.BoxShadow{Y: 4, Blur: 14, Color: p.hot.Alpha(0.2)})))
@@ -454,6 +468,18 @@ func (a *App) phoneNode(p *palette, n profile.Node) {
 				})
 			})
 			tap(p, "ellipsis", tr("More"), nil, func() { a.menu.Set(n.ID) })
+		})
+		r.Draggable(at, ui.DraggableOptions{
+			Axis:      s.Horizontal,
+			Bounds:    &ui.Rect{W: swipeTest + 24},
+			Snap:      func(ui.Point) ui.Point { return ui.Point{} },
+			Animation: ui.Snappy,
+			Shown:     shown,
+			OnDragEnd: func(ui.Point) {
+				if shown.Peek().X >= swipeTest {
+					a.test(n.ID)
+				}
+			},
 		})
 		r.OnLongPress(func() {
 			mygo.Haptics.Medium()
