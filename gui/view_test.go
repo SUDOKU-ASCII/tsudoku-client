@@ -1,8 +1,6 @@
 package gui
 
 import (
-	"bytes"
-	"image"
 	"image/png"
 	"math"
 	"os"
@@ -11,22 +9,31 @@ import (
 
 	"github.com/SUDOKU-ASCII/tsudoku-client/ctl"
 	"github.com/SUDOKU-ASCII/tsudoku-client/profile"
-	"github.com/SUDOKU-ASCII/tsudoku-client/vpn"
 	"github.com/egoist/mygo/ui"
 )
+
+func TestMain(m *testing.M) {
+	if err := registerFonts(); err != nil {
+		panic(err)
+	}
+	os.Exit(m.Run())
+}
 
 // fakeApp is an app with a session that has run for a while, without a
 // window or a core.
 func fakeApp(ph phase) *App {
 	st := &profile.Store{}
 	cfg := profile.Defaults()
+	cfg.ServerKey, cfg.PrivateKey = "Xk87sqxvH-zGh4", "pV0x2eLr9Qf"
 	cfg.Server = "103.21.44.8:443"
 	st.Add("Tokyo — Shibuya", cfg)
 	cfg.Server = "sg.example.net:8443"
+	cfg.LowEntropy = true
 	st.Add("Singapore", cfg)
 	cfg.Server = "fra.example.net:443"
+	cfg.LowEntropy = false
 	st.Add("Frankfurt", cfg)
-	a := &App{st: st, usage: &usage{hours: map[int64][2]uint64{}}}
+	a := newApp(st, &usage{hours: map[int64][2]uint64{}})
 	a.ses = &session{a: a, phase: ph}
 	now := time.Now()
 	for h := range 24 * 30 {
@@ -82,421 +89,346 @@ func fakeApp(ph phase) *App {
 		{Name: "cncidr.txt", URL: "x", Route: "direct", Size: 8921, Updated: now.Add(-50 * time.Hour), Heeded: true},
 	}
 	msgs := []struct{ l, m string }{
-		{"info", "tsudoku 0.9.2 starting, tun utun7 (gvisor)"},
+		{"info", "tsudoku 2.0.0 starting, tun utun7 (gvisor)"},
 		{"info", "dns: fake-ip 198.18.0.0/15, answering on 198.18.0.2:53"},
 		{"debug", "pool: session 1 open to 103.21.44.8:443 in 84ms"},
-		{"debug", "pool: session 2 open to 103.21.44.8:443 in 91ms"},
 		{"info", "rules: direct.txt 116254 rules, cncidr.txt 8921 rules"},
 		{"warning", "rules: AWAvenue-Ads-Rule-Clash.yaml: download failed directly, trying through the server"},
-		{"info", "rules: AWAvenue-Ads-Rule-Clash.yaml 812 rules"},
 		{"debug", "tcp www.google.com:443 → proxy"},
-		{"debug", "udp 142.250.72.14:443 → proxy"},
 		{"error", "dial api.example.invalid:443: server: no such host"},
 		{"info", "api: serving on 127.0.0.1:9090"},
 	}
 	for i, m := range msgs {
 		s.logs.push(ctl.Log{Time: now.Add(time.Duration(i-len(msgs)) * 13 * time.Second), Level: m.l, Message: m.m})
 	}
+	a.v.tests = map[string]*ctl.Delay{a.st.Nodes[0].ID: {MS: 48}, a.st.Nodes[1].ID: {MS: 412}, a.st.Nodes[2].ID: {Error: "timeout"}}
 	return a
 }
 
-func TestOverview(t *testing.T) {
-	for _, dark := range []bool{false, true} {
-		name := "overview"
-		if dark {
-			name += "-dark"
-		}
-		snap(t, name, fakeApp(running).view, 1040, 680, dark)
+// render draws a's view at w×h, settled, to $SNAP/name.png, and checks
+// that what it made reads its signals in bindings and writes them in
+// handlers, and asks for no frames once settled.
+func render(t *testing.T, name string, a *App, w, h float32, dark, insets bool) *ui.Tester {
+	t.Helper()
+	tt := ui.NewTesterWith(a.view, w, h, ui.TesterOptions{Dark: dark, ReduceMotion: true})
+	tt.SetScale(2)
+	if insets {
+		tt.SetInsets(44, 0, 24, 0)
 	}
-	snap(t, "overview-idle", fakeApp(idle).view, 1040, 680, false)
-	snap(t, "overview-min", fakeApp(running).view, 880, 580, false)
-	zh = true
-	az := fakeApp(running)
-	az.st.Settings.TUN = true
-	snap(t, "overview-min-zh", az.view, 880, 580, false)
-	az.v.page = pageRules
-	snap(t, "rules-min-zh", az.view, 880, 580, false)
-	az.v.page, az.v.lanIP = pageSettings, "192.168.1.24"
-	az.st.Settings.API = profile.API{Listen: "127.0.0.1:9090", Secret: "s3cret"}
-	snap(t, "settings-min-zh", az.view, 880, 580, false)
-	zh = false
-}
-
-func TestNodes(t *testing.T) {
-	a := fakeApp(running)
-	a.v.page = pageNodes
-	a.st.Nodes[1].Config.HTTPHT.Enable = true
-	a.st.Nodes[2].Config.UDP = "off"
-	a.v.tests = map[string]*ctl.Delay{a.st.Nodes[0].ID: {MS: 48}, a.st.Nodes[1].ID: {MS: 412},
-		a.st.Nodes[2].ID: {Error: "timeout"}}
-	snap(t, "nodes", a.view, 1040, 680, false)
-	a.st.Nodes[0].Config.ServerKey = "Xk87sqxvH-zGhQ2mV0bW4n9sJcT1yLpR6eFuA3dK5oI"
-	a.st.Nodes[0].Config.PrivateKey = "5sGfww_peZlbRXrdQEgz4fOdA1yM6aS65Jcm9mGjA0o"
-	a.v.edit = newEditor(&a.st.Nodes[0])
-	snap(t, "nodes-edit", a.view, 1040, 680, false)
-	snap(t, "nodes-edit-dark", a.view, 1040, 680, true)
-	a.v.edit, a.v.qr = nil, a.st.Nodes[0].ID
-	snap(t, "nodes-share", a.view, 1040, 680, false)
-	b := fakeApp(idle)
-	b.v.page, b.st.Nodes = pageNodes, nil
-	snap(t, "nodes-empty", b.view, 1040, 680, false)
-}
-
-func TestPages(t *testing.T) {
-	for _, pg := range []page{pageConns, pageRules, pageLogs} {
-		a := fakeApp(running)
-		a.v.page = pg
-		snap(t, pages[pg].name, a.view, 1040, 680, false)
-		snap(t, pages[pg].name+"-dark", a.view, 1040, 680, true)
-		b := fakeApp(idle)
-		b.v.page = pg
-		snap(t, pages[pg].name+"-idle", b.view, 1040, 680, false)
-	}
-}
-
-func TestUsage(t *testing.T) {
-	a := fakeApp(running)
-	a.v.page = pageUsage
-	snapAfter(t, "usage", a.view, 1040, 680, false, time.Second)
-	a.v.usage = 1
-	snapAfter(t, "usage-month-dark", a.view, 1040, 680, true, time.Second)
-	tt := snapAfter(t, "", a.view, 1040, 680, false, time.Second)
-	tt.Move(700, 500)
 	tt.Frame()
+	tt.Advance(2 * time.Second)
+	tt.Frame()
+	snapshot(t, name, tt)
+	check(t, name, tt)
+	return tt
+}
+
+func snapshot(t *testing.T, name string, tt *ui.Tester) {
+	t.Helper()
 	if dir := os.Getenv("SNAP"); dir != "" {
-		f, _ := os.Create(dir + "/usage-hover.png")
+		f, err := os.Create(dir + "/" + name + ".png")
+		if err != nil {
+			t.Fatal(err)
+		}
 		png.Encode(f, tt.Image())
 		f.Close()
 	}
 }
 
-func TestSettings(t *testing.T) {
-	a := fakeApp(running)
-	a.path = "/Users/ada/Library/Application Support/tsudoku/tsudoku.json"
-	a.v.page, a.v.lanIP = pageSettings, "192.168.1.24"
-	a.st.Settings.LAN, a.st.Settings.TUN = true, true
-	a.st.Settings.API = profile.API{Listen: "127.0.0.1:9090", Secret: "s3cret", UI: "/Users/ada/zashboard"}
-	a.ses.ready.API = "127.0.0.1:9090"
-	snap(t, "settings-full", a.view, 1040, 1900, false)
-	snap(t, "settings-full-dark", a.view, 1040, 1900, true)
-	a.v.prefs.port = "7890"
-	snapAfter(t, "settings-dirty", a.view, 1040, 680, false, time.Second)
-}
-
-func TestPanel(t *testing.T) {
-	a := fakeApp(running)
-	snap(t, "panel", a.panelView, panelWidth, 470, false)
-	snap(t, "panel-dark", a.panelView, panelWidth, 470, true)
-	snap(t, "panel-idle", fakeApp(idle).panelView, panelWidth, 470, false)
-}
-
-func TestChinese(t *testing.T) {
-	zh = true
-	defer func() { zh = false }()
-	a := fakeApp(running)
-	snap(t, "zh-overview", a.view, 1040, 680, false)
-	a.v.page = pageNodes
-	a.v.edit = newEditor(&a.st.Nodes[0])
-	snap(t, "zh-nodes-edit", a.view, 1040, 680, false)
-	a.v.edit = nil
-	for _, pg := range []page{pageConns, pageRules, pageLogs, pageUsage} {
-		a.v.page = pg
-		snap(t, "zh-"+pages[pg].name, a.view, 1040, 680, false)
+func check(t *testing.T, name string, tt *ui.Tester) {
+	t.Helper()
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("%s: signals read once: %v", name, u)
 	}
-	a.v.page, a.v.lanIP = pageSettings, "192.168.1.24"
-	a.st.Settings.API = profile.API{Listen: "127.0.0.1:9090", Secret: "s3cret"}
-	a.ses.ready.API = "127.0.0.1:9090"
-	snap(t, "zh-settings", a.view, 1040, 1900, false)
-	snap(t, "zh-panel", a.panelView, panelWidth, 470, false)
-}
-
-// TestReduceMotion: asked for less motion, every page is at rest on its
-// first frame, and asks for no more.
-func TestReduceMotion(t *testing.T) {
-	views := map[string]func(*App){
-		"overview": func(a *App) {},
-		"usage":    func(a *App) { a.v.page = pageUsage },
-		"settings": func(a *App) { a.v.page = pageSettings },
-		"nodes":    func(a *App) { a.v.page = pageNodes },
-		"conns":    func(a *App) { a.v.page = pageConns },
+	if w := tt.OwnedWrites(); len(w) > 0 {
+		t.Errorf("%s: signals written where they should not be: %v", name, w)
 	}
-	for name, set := range views {
-		a := fakeApp(running)
-		set(a)
-		tt := ui.NewTesterWith(a.view, 1040, 680, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
-		tt.Frame()
-		first := tt.Image()
-		first = &image.RGBA{Pix: append([]byte(nil), first.Pix...), Stride: first.Stride, Rect: first.Rect}
-		if tt.FramePending() {
-			t.Errorf("%s: asks for frames", name)
-		}
-		tt.Advance(2 * time.Second)
-		tt.Frame()
-		if !bytes.Equal(first.Pix, tt.Image().Pix) {
-			t.Errorf("%s: moved", name)
-		}
+	if e := tt.StaticEffects(); len(e) > 0 {
+		t.Errorf("%s: effects following nothing: %v", name, e)
 	}
 }
 
-func TestPhone(t *testing.T) {
-	oldMobile := mobile
-	mobile = true
-	defer func() { mobile = oldMobile }()
+// withMobile runs fn as on a phone or a tablet.
+func withMobile(on bool, fn func()) {
+	old := mobile
+	mobile = on
+	defer func() { mobile = old }()
+	fn()
+}
 
-	render := func(name string, view func(*ui.Context), w, h int, dark bool, top, right, bottom, left float32) *ui.Tester {
-		tt := ui.NewTesterWith(view, w, h, ui.TesterOptions{Dark: dark})
-		tt.SetScale(2)
-		tt.SetInsets(top, right, bottom, left)
-		tt.Frame()
-		tt.Advance(time.Second)
-		tt.Frame()
-		if dir := os.Getenv("SNAP"); dir != "" && name != "" {
-			f, err := os.Create(dir + "/" + name + ".png")
-			if err != nil {
-				t.Fatal(err)
+// Each skin draws every page on the desktop, and the home, the nodes, the
+// activity and the settings on a phone and on a tablet, light and dark.
+func TestSkins(t *testing.T) {
+	defer setSkin("")
+	for _, sk := range skins {
+		setSkin(sk.id)
+		for _, dark := range []bool{false, true} {
+			mode := "light"
+			if dark {
+				mode = "dark"
 			}
-			png.Encode(f, tt.Image())
-			f.Close()
+			n := sk.id + "-" + mode
+			for pg := range pages {
+				a := fakeApp(running)
+				a.page.Set(page(pg))
+				render(t, n+"-"+pages[pg].name, a, 1040, 680, dark, false)
+			}
+			ed := fakeApp(running)
+			ed.page.Set(pageNodes)
+			ed.edit.Set(newEditor(&ed.st.Nodes[1]))
+			render(t, n+"-edit", ed, 1040, 680, dark, false)
+			withMobile(true, func() {
+				for _, pg := range []page{pageOverview, pageNodes, pageLogs, pageSettings, pageUsage} {
+					a := fakeApp(running)
+					a.page.Set(pg)
+					render(t, n+"-phone-"+pages[pg].name, a, 390, 844, dark, true)
+				}
+				render(t, n+"-tablet", fakeApp(running), 1180, 820, dark, true)
+				render(t, n+"-tablet-upright", fakeApp(running), 820, 1180, dark, true)
+			})
 		}
-		return tt
 	}
-	for _, pg := range []page{pageOverview, pageNodes, pageConns, pageRules, pageLogs, pageUsage, pageSettings} {
-		a := fakeApp(running)
-		a.path = "/data/user/0/io.github.sudokuascii.tsudoku/files/tsudoku/desktop.json"
-		a.v.page, a.v.lanIP = pg, "192.168.1.24"
-		a.st.Settings.LAN, a.st.Settings.TUN = true, true
-		a.st.Nodes[1].Config.HTTPHT.Enable = true
-		a.v.tests = map[string]*ctl.Delay{a.st.Nodes[0].ID: {MS: 48}, a.st.Nodes[1].ID: {MS: 412}, a.st.Nodes[2].ID: {Error: "timeout"}}
-		render("phone-"+pages[pg].name, a.view, 390, 844, false, 44, 0, 24, 0)
+}
+
+// The window idles: once drawn, it asks for no frames, even as a second
+// of traffic passes.
+func TestIdle(t *testing.T) {
+	for _, phone := range []bool{false, true} {
+		withMobile(phone, func() {
+			a := fakeApp(running)
+			tt := ui.NewTesterWith(a.view, 1040, 680, ui.TesterOptions{ReduceMotion: true})
+			if phone {
+				tt.Resize(390, 844)
+			}
+			tt.Frame()
+			tt.Advance(2 * time.Second)
+			tt.Frame()
+			if tt.FrameRequested() {
+				t.Errorf("phone %v: asks for frames idle", phone)
+			}
+			a.ses.rate.push(sample{1e5, 2e6})
+			bump(a.t.traffic)
+			tt.Frame()
+			tt.Advance(2 * time.Second)
+			tt.Frame()
+			if tt.FrameRequested() {
+				t.Errorf("phone %v: asks for frames after a second of traffic", phone)
+			}
+			if !tt.HasText("1.9") {
+				t.Errorf("phone %v: the speed of the second does not show: %v", phone, tt.Texts())
+			}
+		})
 	}
+}
+
+// In each skin the page takes the pointer: nothing a skin lays over the
+// paper comes between it and what is clicked, on the desktop's rail or
+// the phone's tabs.
+func TestSkinsClick(t *testing.T) {
+	defer setSkin("")
+	for _, sk := range skins {
+		setSkin(sk.id)
+		for _, phone := range []bool{false, true} {
+			withMobile(phone, func() {
+				a := fakeApp(running)
+				w, h := float32(1040), float32(680)
+				if phone {
+					w, h = 390, 844
+				}
+				tt := ui.NewTester(a.view, w, h)
+				tt.Frame()
+				if err := tt.Click(tr("Nodes")); err != nil {
+					t.Fatalf("%s (phone %v): %v", sk.id, phone, err)
+				}
+				tt.Frame()
+				if a.page.Peek() != pageNodes {
+					t.Errorf("%s (phone %v): a click on Nodes went nowhere", sk.id, phone)
+				}
+			})
+		}
+	}
+}
+
+// A skin unknown, as one of a later version, is the default; the trans
+// skin took neobrutalism's place.
+func TestSkinOf(t *testing.T) {
+	if skinOf("") != skins[0] || skinOf("nope") != skins[0] {
+		t.Error("an unknown skin is not the default")
+	}
+	if skinOf("neo").id != "trans" {
+		t.Error("neobrutalism is not the trans skin")
+	}
+	for _, sk := range skins {
+		if skinOf(sk.id) != sk {
+			t.Errorf("%s: not found", sk.id)
+		}
+	}
+}
+
+// The skin chosen in the settings sets the view in it at once.
+func TestSetSkin(t *testing.T) {
+	defer setSkin("")
 	a := fakeApp(running)
-	a.st.Settings.TUN = true
-	render("phone-overview-dark", a.view, 390, 844, true, 44, 0, 24, 0)
-	render("phone-overview-idle", fakeApp(idle).view, 390, 844, false, 44, 0, 24, 0)
-
-	// Narrow 360dp phone & Chinese typography.
-	render("phone360-Overview", a.view, 360, 780, false, 36, 0, 20, 0)
-	aLogs := fakeApp(running)
-	aLogs.v.page = pageLogs
-	render("phone360-Logs", aLogs.view, 360, 780, false, 36, 0, 20, 0)
-	zh = true
-	for _, pg := range []page{pageOverview, pageNodes, pageConns, pageRules, pageLogs, pageUsage, pageSettings} {
-		azh := fakeApp(running)
-		azh.path = "/data/user/0/io.github.sudokuascii.tsudoku/files/tsudoku/desktop.json"
-		azh.v.page, azh.v.lanIP = pg, "192.168.1.24"
-		azh.st.Settings.LAN, azh.st.Settings.TUN = true, true
-		azh.st.Settings.API = profile.API{Listen: "127.0.0.1:9090", Secret: "s3cret"}
-		azh.st.Nodes[1].Config.HTTPHT.Enable = true
-		azh.v.tests = map[string]*ctl.Delay{azh.st.Nodes[0].ID: {MS: 48}, azh.st.Nodes[1].ID: {MS: 412}, azh.st.Nodes[2].ID: {Error: "timeout"}}
-		h := 844
-		if pg == pageSettings {
-			h = 1320
-		}
-		render("phone-zh-"+pages[pg].name, azh.view, 390, h, false, 44, 0, 24, 0)
-	}
-	azhDirty := fakeApp(running)
-	azhDirty.v.page = pageSettings
-	render("", azhDirty.view, 390, 844, false, 44, 0, 24, 0)
-	azhDirty.v.prefs.port = "7890"
-	render("phone-zh-Settings-dirty", azhDirty.view, 390, 844, false, 44, 0, 24, 0)
-
-	// Per-app proxy sheet and Android Back gesture navigation.
-	aApps := fakeApp(running)
-	aApps.v.page = pageSettings
-	aApps.st.Settings.AppMode = "bypass"
-	aApps.st.Settings.Apps = []string{"com.tencent.mm", "com.eg.android.AlipayGphone"}
-	aApps.v.cachedApps = []vpn.AppInfo{
-		{Package: "com.eg.android.AlipayGphone", Name: "支付宝"},
-		{Package: "com.android.chrome", Name: "Chrome"},
-		{Package: "org.telegram.messenger", Name: "Telegram"},
-		{Package: "com.tencent.mm", Name: "微信"},
-		{Package: "com.android.providers.downloads", Name: "下载管理", System: true},
-	}
-	aApps.v.apps = &appPicker{
-		mode:   1,
-		picked: map[string]bool{"com.tencent.mm": true, "com.eg.android.AlipayGphone": true},
-		pinned: map[string]bool{"com.tencent.mm": true, "com.eg.android.AlipayGphone": true},
-		all:    aApps.v.cachedApps,
-	}
-	ttApps := render("phone-zh-Apps", aApps.view, 390, 844, false, 44, 0, 24, 0)
-	aApps.v.apps = nil
-	ttApps.Frame()
-	ttApps.Key(0, ui.KeyBack)
-	ttApps.Frame()
-	if aApps.v.page != pageOverview {
-		t.Fatalf("Android Back on Settings landed on page %v, want pageOverview", aApps.v.page)
-	}
-	zh = false
-
-	// Landscape phone.
-	render("phone-landscape-Overview", a.view, 844, 390, false, 0, 32, 16, 32)
-
-	// Sheets, keyboard and QR share.
-	a.v.page = pageNodes
-	a.v.edit = newEditor(&a.st.Nodes[0])
-	render("phone-nodes-edit", a.view, 390, 844, false, 44, 0, 24, 0)
-	render("phone-nodes-keyboard", a.view, 390, 844, false, 44, 0, 300, 0)
-	a.v.edit, a.v.qr = nil, a.st.Nodes[0].ID
-	render("phone-nodes-share", a.view, 390, 844, false, 44, 0, 24, 0)
-
-	// The tabs, the pages that push over the settings, and Back.
-	at := fakeApp(running)
-	tp := render("", at.view, 390, 844, false, 44, 0, 24, 0)
-	for i, want := range []page{pageOverview, pageNodes, pageLogs, pageSettings} {
-		tp.ClickAt(390*(float32(i)+0.5)/4, 790)
-		tp.Frame()
-		if at.v.page != want {
-			t.Fatalf("tab %d shows page %v, want %v", i, at.v.page, want)
-		}
-	}
-	at.v.page, at.v.actConns = pageRules, true
-	tp.Frame()
-	tp.Key(0, ui.KeyBack)
-	tp.Frame()
-	if at.v.page != pageSettings {
-		t.Fatalf("Back on Rules landed on page %v, want pageSettings", at.v.page)
-	}
-	tp.ClickAt(390*2.5/4, 790)
-	tp.Frame()
-	if at.v.page != pageConns {
-		t.Fatalf("the activity tab shows page %v, want pageConns, which it showed last", at.v.page)
-	}
-	at.v.page, at.v.menuID, at.v.menuOpen = pageNodes, at.st.Nodes[1].ID, true
-	render("phone-nodes-menu", at.view, 390, 844, false, 44, 0, 24, 0)
-	at.v.menuOpen = false
-
-	// Tap-to-pin on Usage chart.
-	au := fakeApp(running)
-	au.v.page = pageUsage
-	tt := render("", au.view, 390, 844, false, 44, 0, 24, 0)
-	tt.ClickAt(200, 560)
+	a.page.Set(pageSettings)
+	tt := ui.NewTester(a.view, 1040, 900)
 	tt.Frame()
-	if !au.v.usagePinned {
-		t.Fatal("tapping usage chart on phone did not pin a bar")
+	trans := skinOf("trans")
+	if err := tt.Click(trans.label()); err != nil {
+		t.Fatal(err)
 	}
-	if dir := os.Getenv("SNAP"); dir != "" {
-		f, _ := os.Create(dir + "/phone-usage-pinned.png")
-		png.Encode(f, tt.Image())
-		f.Close()
+	tt.Frame()
+	if cur != trans || a.st.Settings.Skin != "trans" {
+		t.Fatalf("the skin is %s, saved %q", cur.id, a.st.Settings.Skin)
 	}
+	if _, ok := tt.AccessNamed("♡"); !ok {
+		t.Error("the page was not made anew in the skin")
+	}
+	check(t, "set skin", tt)
 }
 
-func TestTablet(t *testing.T) {
-	oldMobile := mobile
-	mobile = true
-	defer func() { mobile = oldMobile }()
-
-	render := func(name string, view func(*ui.Context), w, h int, dark bool) {
-		tt := ui.NewTesterWith(view, w, h, ui.TesterOptions{Dark: dark})
-		tt.SetScale(2)
-		tt.SetInsets(28, 0, 20, 0)
-		tt.Frame()
-		tt.Advance(time.Second)
-		tt.Frame()
-		if dir := os.Getenv("SNAP"); dir != "" && name != "" {
-			f, err := os.Create(dir + "/" + name + ".png")
-			if err != nil {
-				t.Fatal(err)
-			}
-			png.Encode(f, tt.Image())
-			f.Close()
-		}
-	}
-
-	// Portrait tablet (768×1024).
-	for _, pg := range []page{pageOverview, pageNodes, pageConns, pageRules, pageLogs, pageUsage, pageSettings} {
-		a := fakeApp(running)
-		a.path = "/data/user/0/io.github.sudokuascii.tsudoku/files/tsudoku/desktop.json"
-		a.v.page, a.v.lanIP = pg, "192.168.1.24"
-		a.st.Settings.LAN, a.st.Settings.TUN = true, true
-		a.st.Nodes[1].Config.HTTPHT.Enable = true
-		a.st.Nodes[2].Config.UDP = "off"
-		a.v.tests = map[string]*ctl.Delay{a.st.Nodes[0].ID: {MS: 48}, a.st.Nodes[1].ID: {MS: 412}, a.st.Nodes[2].ID: {Error: "timeout"}}
-		render("tablet-portrait-"+pages[pg].name, a.view, 768, 1024, false)
-	}
-	a := fakeApp(running)
-	a.st.Settings.TUN = true
-	render("tablet-portrait-Overview-dark", a.view, 768, 1024, true)
-	a.v.page = pageNodes
-	a.v.edit = newEditor(&a.st.Nodes[0])
-	render("tablet-portrait-nodes-edit", a.view, 768, 1024, false)
-
-	// Landscape tablet (1180×820).
-	for _, pg := range []page{pageOverview, pageNodes, pageRules, pageSettings} {
-		al := fakeApp(running)
-		al.path = "/data/user/0/io.github.sudokuascii.tsudoku/files/tsudoku/desktop.json"
-		al.v.page, al.v.lanIP = pg, "192.168.1.24"
-		al.st.Settings.LAN, al.st.Settings.TUN = true, true
-		al.st.Nodes[1].Config.HTTPHT.Enable = true
-		al.v.tests = map[string]*ctl.Delay{al.st.Nodes[0].ID: {MS: 48}, al.st.Nodes[1].ID: {MS: 412}}
-		render("tablet-landscape-"+pages[pg].name, al.view, 1180, 820, false)
-	}
-	alDark := fakeApp(running)
-	alDark.st.Settings.TUN = true
-	render("tablet-landscape-Overview-dark", alDark.view, 1180, 820, true)
-
-	// ReduceMotion check on phone and tablet: zero idle frame requests!
-	for _, sz := range [][2]int{{390, 844}, {768, 1024}} {
-		ar := fakeApp(running)
-		ar.st.Settings.TUN = true
-		tt := ui.NewTesterWith(ar.view, sz[0], sz[1], ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
-		tt.SetInsets(28, 0, 20, 0)
-		tt.Frame()
-		if tt.FramePending() {
-			t.Errorf("%dx%d: asks for idle frames under ReduceMotion", sz[0], sz[1])
-		}
-	}
-}
-
-// With the keyboard up, the phone's editor keeps its fields in sight
-// between its head and its foot, the foot above the keyboard.
-func TestPhoneEditKeyboard(t *testing.T) {
-	oldMobile := mobile
-	mobile = true
-	defer func() { mobile = oldMobile }()
-
-	const w, h, kb = 390, 844, 330
-	a := fakeApp(running)
-	a.v.page = pageNodes
-	a.v.edit = newEditor(&a.st.Nodes[0])
-	tt := ui.NewTesterWith(a.view, w, h, ui.TesterOptions{})
-	tt.SetInsets(44, 0, kb, 0)
+// A node edited low-entropy is saved so, and its link says so.
+func TestEditLowEntropy(t *testing.T) {
+	a := fakeApp(idle)
+	a.page.Set(pageNodes)
+	tt := ui.NewTester(a.view, 1040, 900)
+	tt.Frame()
+	a.edit.Set(newEditor(&a.st.Nodes[0]))
 	tt.Frame()
 	tt.Advance(time.Second)
+	if err := tt.Click(tr("Low entropy")); err != nil {
+		t.Fatal(err)
+	}
 	tt.Frame()
-	if dir := os.Getenv("SNAP"); dir != "" {
-		f, _ := os.Create(dir + "/phone-edit-keyboard.png")
-		png.Encode(f, tt.Image())
-		f.Close()
+	if err := tt.Click(tr("Save")); err != nil {
+		t.Fatal(err)
 	}
-	name, ok := tt.Access(tr("Name"))
-	if !ok || name.Bounds.H <= 0 {
-		t.Fatalf("the Name field's label is out of sight: %+v", name.Bounds)
+	tt.Frame()
+	n := a.st.Nodes[0]
+	if !n.Config.LowEntropy {
+		t.Fatal("the node was not saved low-entropy")
 	}
-	save, ok := tt.Access(tr("Save"))
-	if !ok || save.Bounds.H <= 0 || save.Bounds.Y+save.Bounds.H > h-kb {
-		t.Fatalf("Save is not above the keyboard: %+v", save.Bounds)
+	if a.edit.Peek() != nil {
+		t.Error("the editor stayed open")
 	}
-	if save.Bounds.Y-(name.Bounds.Y+name.Bounds.H) < 120 {
-		t.Fatalf("no room for the fields: Name at %+v, Save at %+v", name.Bounds, save.Bounds)
+	cfg, _, err := profile.ParseLink(n.Config.Link(n.Name))
+	if err != nil || !cfg.LowEntropy {
+		t.Errorf("the link lost it: %v", err)
 	}
+	check(t, "edit", tt)
 }
 
-// The phone's interface is built where a phone is held upright; the
-// desktop's, which the traffic redraws, on a tablet.
-func TestPhoneOrTablet(t *testing.T) {
-	oldMobile := mobile
-	mobile = true
-	defer func() { mobile = oldMobile }()
-	for _, sz := range []struct {
-		w, h  int
-		phone bool
-	}{{390, 844, true}, {768, 1024, false}, {1180, 820, false}, {844, 390, false}} {
+// Android's back closes what is open over a page, and goes back from a
+// page to the overview, not out of the app.
+func TestPhoneBack(t *testing.T) {
+	withMobile(true, func() {
 		a := fakeApp(running)
-		tt := ui.NewTesterWith(a.view, sz.w, sz.h, ui.TesterOptions{})
+		tt := ui.NewTesterWith(a.view, 390, 844, ui.TesterOptions{ReduceMotion: true})
+		a.page.Set(pageNodes)
 		tt.Frame()
-		if a.v.phone != sz.phone {
-			t.Errorf("%dx%d: phone %v, want %v", sz.w, sz.h, a.v.phone, sz.phone)
+		for name, open := range map[string]func(){
+			"editor": func() { a.edit.Set(newEditor(&a.st.Nodes[0])) },
+			"share":  func() { a.qr.Set(a.st.Nodes[0].ID) },
+			"menu":   func() { a.menu.Set(a.st.Nodes[0].ID) },
+		} {
+			open()
+			tt.Frame()
+			tt.Advance(time.Second)
+			tt.Key(0, ui.KeyEscape) // as Android's back comes to what is open
+			tt.Frame()
+			tt.Advance(time.Second)
+			if a.edit.Peek() != nil || a.qr.Peek() != "" || a.menu.Peek() != "" {
+				t.Errorf("back left the %s open", name)
+			}
+			if a.page.Peek() != pageNodes {
+				t.Errorf("back on the %s went to page %v", name, a.page.Peek())
+			}
 		}
+		tt.Key(0, ui.KeyBack)
+		tt.Frame()
+		if a.page.Peek() != pageOverview {
+			t.Errorf("back on the nodes went to %v", a.page.Peek())
+		}
+		a.page.Set(pageRules)
+		tt.Frame()
+		tt.Key(0, ui.KeyBack)
+		tt.Frame()
+		if a.page.Peek() != pageSettings {
+			t.Errorf("back on the rules went to %v, not the settings", a.page.Peek())
+		}
+	})
+}
+
+// The phone's tabs open their pages, the activity on what it showed last.
+func TestPhoneTabs(t *testing.T) {
+	withMobile(true, func() {
+		a := fakeApp(running)
+		tt := ui.NewTester(a.view, 390, 844)
+		tt.Frame()
+		for i, want := range []page{pageNodes, pageLogs, pageSettings, pageOverview} {
+			name := tabs[[]int{1, 2, 3, 0}[i]].name
+			if err := tt.Click(tr(name)); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			if a.page.Peek() != want {
+				t.Fatalf("tab %s shows page %v, want %v", name, a.page.Peek(), want)
+			}
+		}
+		a.actC.Set(true)
+		if err := tt.Click(tr("Activity")); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if a.page.Peek() != pageConns {
+			t.Errorf("the activity tab shows page %v, want the connections", a.page.Peek())
+		}
+		check(t, "tabs", tt)
+	})
+}
+
+// The window's view goes from the desktop's to the phone's as a tablet
+// turns, and what it shows stays.
+func TestPhoneOrTablet(t *testing.T) {
+	withMobile(true, func() {
+		a := fakeApp(running)
+		tt := ui.NewTester(a.view, 1180, 820)
+		tt.Frame()
+		for _, sz := range []struct {
+			w, h  float32
+			phone bool
+		}{{1180, 820, false}, {820, 1180, false}, {390, 844, true}, {844, 390, false}} {
+			tt.Resize(sz.w, sz.h)
+			tt.Frame()
+			if a.v.phone != sz.phone {
+				t.Errorf("%vx%v: phone %v, want %v", sz.w, sz.h, a.v.phone, sz.phone)
+			}
+		}
+		check(t, "turns", tt)
+	})
+}
+
+// The panel shows the state, and switches the session.
+func TestPanel(t *testing.T) {
+	a := fakeApp(running)
+	tt := ui.NewTester(a.panelView, panelWidth, 420)
+	tt.Frame()
+	snapshot(t, "panel", tt)
+	if !tt.HasText(a.st.Nodes[0].Name) {
+		t.Error("the panel shows no node")
 	}
+	check(t, "panel", tt)
+}
+
+// The language chosen sets the view in it at once.
+func TestChinese(t *testing.T) {
+	defer setLang("en")
+	a := fakeApp(running)
+	tt := ui.NewTester(a.view, 1040, 680)
+	tt.Frame()
+	a.setLanguage("zh")
+	tt.Frame()
+	if !tt.HasText("已连接.") {
+		t.Errorf("the overview is not in Chinese: %v", tt.Texts())
+	}
+	a.setLanguage("en")
 }

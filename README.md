@@ -7,7 +7,7 @@ menu bar or tray panel. A native application, drawn with
 [mygo](https://github.com/egoist/mygo), without a web view; English and
 Chinese.
 
-![The overview, connected](docs/overview.png)
+![The overview, connected](docs/quiet-light-Overview.png)
 
 ## Install
 
@@ -35,7 +35,11 @@ Android, allow installing unknown apps when opening the `.apk`.
 ## Use
 
 Add a node on the Nodes page, by opening or pasting a `tsudoku://` link (or
-`sudoku://`, the same) or by hand, and connect. Traffic reaches the client in two ways, either or
+`sudoku://`, the same) or by hand, and connect. A node may be
+**low-entropy**: its whole session, handshake included, goes in the
+original sudoku's low-entropy layout, bytes of about 3 bits set, which
+any tsudoku server of 2.0.0-rc06 or later takes without being told; links
+say so with `low-entropy=true`. Traffic reaches the client in two ways, either or
 both on desktops, and through the TUN on Android:
 
 - **System proxy** (desktops): the system's proxy settings point at the
@@ -51,7 +55,9 @@ The mode, Rule, Global or Direct, is chosen in the window or the panel. In
 Rule, nodes without rules of their own use the rules of the Rules page,
 by default the lists of mainland China.
 
-Settings also has the proxy's port and whether other devices of the
+Settings also has the skin, a school of design in its own colors, light
+and dark (Paper, Monochrome, Quiet, 国风, Kawaii and Swiss), the
+proxy's port and whether other devices of the
 network may use it, the TUN's stack, the DNS servers, the log level, and
 mihomo's API for dashboards and scripts, off unless given an address.
 

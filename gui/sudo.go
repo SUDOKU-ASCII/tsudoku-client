@@ -3,66 +3,71 @@ package gui
 import (
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // sudoDialog asks for the password that starts the TUN. The password goes
-// to sudo once; the field is emptied and made anew as it does, so that
-// none of it stays in the view.
-func (a *App) sudoDialog(c *ui.Context, p *palette) {
-	s := &a.v.sudo
-	open := s.open
-	w, _ := c.Size()
-	pw := float32(420)
-	if w > 0 && w-32 < pw {
-		pw = max(w-32, 280)
-	}
-	ui.DialogBase(c, &open, func(backdrop, panel ui.Element) {
-		backdrop.Background(ui.RGBA(10, 10, 9, 0.32))
-		raised(panel.Width(pw).Padding(28, 28, 24).Gap(14).Background(p.paper).Border(1, p.rule).Radius(rad(10)),
-			p, 6, 0, 24, 64, ui.RGBA(0, 0, 0, 0.22))
-		x := panel.Keyframes("shake", shake, ui.KeyframeOptions{Run: uint64(s.shake.UnixNano())})
-		panel.Translate(x, 0)
+// to sudo once; the field is emptied as it does, so that none of it stays
+// in the view.
+func (a *App) sudoDialog(p *palette) {
+	open := openOf(a.sudo)
+	c := ui.Current()
+	ui.DialogBase(open, func(backdrop, panel ui.Element) {
+		k := a.sudo.Peek()
+		if k == nil {
+			return
+		}
+		w := ui.Untrack(c.Size().Get).Width
+		pw := float32(420)
+		if w > 0 && w-32 < pw {
+			pw = max(w-32, 280)
+		}
+		backdrop.Style(dim(0.32))
+		panel.Label(tr("Allow the TUN"))
+		shake := ui.NewAnimated(0, ui.Snappy)
+		ui.Watch(k.shake.Get, func(n, _ int) {
+			if n > 0 {
+				shake.Play(shakeFrames)
+			}
+		})
+		panel.Style(s.Width(pw), s.Padding(28, 28, 24), s.Gap(14), s.Background(p.paper), s.BorderWidth(1), s.BorderColor(p.rule),
+			s.Radius(rad(10)), raised(p, s.BoxShadow{Y: 24, Blur: 64, Color: s.RGBA(0, 0, 0, 0.22)}),
+			ui.Animate(&ui.Transition{Animation: ui.Snappy}), s.Enter(s.Scale(0.96), s.Opacity(0)), s.Exit(s.Scale(0.98), s.Opacity(0)),
+			ui.LivePose(ui.AnimatedPose{X: shake}))
 
-		ui.Row(c).Gap(8).Children(func() {
-			ui.Icon(c, icon["lock"]).FontSize(13).TextColor(p.hot)
-			label(c, tr("Administrator access")).TextColor(p.muted)
+		ui.Row().Style(s.Gap(8)).Children(func() {
+			ui.Icon(icon["lock"]).Style(s.FontSize(13), s.TextColor(p.hot))
+			label(tr("Administrator access"), p.muted)
 		})
-		display(c, tr("Allow the TUN"), 36).Margin(2, 0, 0, 0)
-		ui.Text(c, tr("Capturing all traffic needs root. Your password is given to sudo once, and kept nowhere.")).
-			FontSize(13).LineHeight(1.45).TextColor(p.muted)
-		in := ui.TextInput(c.Key(s.key), &a.v.pw).Password().AutoFocus().Placeholder(tr("Your login password")).
-			Disabled(s.busy).Margin(6, 0, 0, 0)
-		if s.wrong {
-			ui.Text(c, tr("Sorry, try again.")).FontSize(12).TextColor(p.danger)
+		display(tr("Allow the TUN"), 36).Style(s.Margin(2, 0, 0, 0))
+		ui.Text(tr("Capturing all traffic needs root. Your password is given to sudo once, and kept nowhere.")).
+			Style(s.FontSize(13), s.LineHeight(1.45), s.TextColor(p.muted))
+		submit := func() {
+			if !k.busy.Peek() && k.pw.Peek() != "" {
+				a.allow(k)
+			}
 		}
-		submit := in.Submitted()
-		ui.Row(c).Gap(8).Justify(ui.End).Margin(8, 0, 0, 0).Children(func() {
-			if ui.Button(c, tr("Cancel")).Disabled(s.busy).Clicked() {
-				a.v.pw = ""
-				a.deny()
-			}
-			allow := tr("Allow")
-			if s.busy {
-				allow = tr("Checking…")
-			}
-			if primaryButton(c, allow).Disabled(s.busy || a.v.pw == "").Clicked() {
-				submit = true
-			}
+		in := ui.TextInput(k.pw).Password(true).Placeholder(tr("Your login password")).OnSubmit(submit)
+		in.Label(tr("Your login password"))
+		in.Disabled(k.busy).AutoFocus()
+		in.Style(s.Margin(6, 0, 0, 0))
+		ui.Show(k.wrong, func() {
+			ui.Text(tr("Sorry, try again.")).Style(s.FontSize(12), s.TextColor(p.danger))
 		})
-		if submit && !s.busy && a.v.pw != "" {
-			b := []byte(a.v.pw)
-			a.v.pw = ""
-			a.allow(b)
-		}
+		ui.Row().Style(s.Gap(8), s.Justify(s.End), s.Margin(8, 0, 0, 0)).Children(func() {
+			button(tr("Cancel")).Disabled(k.busy).OnClick(a.deny)
+			primaryButton(func() string {
+				if k.busy.Get() {
+					return tr("Checking…")
+				}
+				return tr("Allow")
+			}).Disabled(func() bool { return k.busy.Get() || k.pw.Get() == "" }).OnClick(submit)
+		})
 	})
-	if !open && s.open && !s.busy {
-		a.v.pw = ""
-		a.deny()
-	}
 }
 
-var shake = []ui.Keyframe{
+var shakeFrames = []ui.Keyframe{
 	{Value: 0},
 	{At: 60 * time.Millisecond, Value: -10, Ease: ui.EaseOut},
 	{At: 140 * time.Millisecond, Value: 8, Ease: ui.EaseInOut},

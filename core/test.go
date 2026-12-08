@@ -9,6 +9,7 @@ import (
 
 	"github.com/SUDOKU-ASCII/tsudoku/proxy"
 	"github.com/SUDOKU-ASCII/tsudoku/session"
+	"github.com/SUDOKU-ASCII/tsudoku/sudoku"
 
 	"github.com/SUDOKU-ASCII/tsudoku-client/ctl"
 )
@@ -65,6 +66,9 @@ func testNode(ctx context.Context, t *ctl.Test, dial func(context.Context, strin
 	hs, err := session.NewClient(cfg.ServerKey, cfg.PrivateKey, cfg.PaddingRate)
 	if err != nil {
 		return d(err)
+	}
+	if cfg.LowEntropy {
+		hs.Layout = sudoku.LowEntropy
 	}
 	var mu sync.Mutex
 	var conns []net.Conn

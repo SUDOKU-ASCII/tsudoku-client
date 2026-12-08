@@ -30,6 +30,7 @@ import (
 	"github.com/SUDOKU-ASCII/tsudoku/proxy"
 	"github.com/SUDOKU-ASCII/tsudoku/route"
 	"github.com/SUDOKU-ASCII/tsudoku/session"
+	"github.com/SUDOKU-ASCII/tsudoku/sudoku"
 	"github.com/sagernet/sing-tun"
 
 	"github.com/SUDOKU-ASCII/tsudoku-client/ctl"
@@ -220,6 +221,9 @@ func start(st *ctl.Start) (e *engine, err error) {
 	hc, err := session.NewClient(cfg.ServerKey, cfg.PrivateKey, cfg.PaddingRate)
 	if err != nil {
 		return nil, err
+	}
+	if cfg.LowEntropy {
+		hc.Layout = sudoku.LowEntropy
 	}
 	if e.rt, err = route.New(cfg.Mode, cfg.Rules); err != nil {
 		return nil, err

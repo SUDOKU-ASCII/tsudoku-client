@@ -5,11 +5,11 @@ go 1.27.3
 toolchain go1.27.4
 
 require (
-	github.com/SUDOKU-ASCII/tsudoku v0.0.0-20261207135320-6e7635a490d0
-	github.com/egoist/mygo v0.11.1
+	github.com/SUDOKU-ASCII/tsudoku v0.0.0-20261207181059-014ef7b2a938
+	github.com/egoist/mygo v1.0.0-beta.7
 	github.com/sagernet/quic-go v0.66.0-sing-box-mod.1
-	github.com/sagernet/sing v0.9.7-0.20261206004712-46da6330808e
-	github.com/sagernet/sing-tun v0.9.7-0.20261207093654-35c4fa56c3e7
+	github.com/sagernet/sing v0.9.7-0.20261206004715-de294b3b5cc2
+	github.com/sagernet/sing-tun v0.9.7-0.20261208115507-8bea429fe24d
 	go4.org/netipx v0.0.0-20260823151212-3075585bcbeb
 	golang.org/x/net v0.63.0
 	golang.org/x/sys v0.50.0

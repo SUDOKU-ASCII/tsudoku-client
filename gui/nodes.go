@@ -12,6 +12,7 @@ import (
 	"github.com/SUDOKU-ASCII/tsudoku-client/ctl"
 	"github.com/SUDOKU-ASCII/tsudoku-client/profile"
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 	"rsc.io/qr"
@@ -21,141 +22,144 @@ import (
 // with the accent, its actions showing as the pointer passes. A node opens
 // in a sheet from the right; a link pasted adds nodes at once.
 
-func pagePad(c *ui.Context) (top, x, bottom float32) {
-	w, _ := c.Size()
-	if compact(c) { // a page under a bar of its own
-		if w > 0 && w < 375 {
-			return 12, 16, 14
-		}
-		return 12, 24, 16
-	}
-	if short(c) {
+func (a *App) pagePad() (top, x, bottom float32) {
+	cls := a.v.cls
+	switch {
+	case cls.short:
 		return 18, 28, 14
-	}
-	if medium(c) {
-		if mobile {
-			return 36, 36, 20
-		}
+	case cls.medium && mobile:
+		return 36, 36, 20
+	case cls.medium:
 		return 48, 36, 20
-	}
-	if mobile {
+	case mobile:
 		return 36, 48, 24
 	}
 	return 56, 48, 24
 }
 
-func (a *App) nodes(c *ui.Context, p *palette) {
-	pt, px, pb := pagePad(c)
-	ui.Column(c).Fill().Padding(pt, px, pb).Children(func() {
-		if a.v.edit == nil && a.v.qr == "" {
-			c.OnWindowShortcut(ui.Cmd, ui.KeyV, func() { a.paste(mygo.Clipboard.ReadText()) })
-		}
-		pageHead(c, p, pageNodes, func() {
-			if len(a.st.Nodes) > 0 && ui.Button(c, tr("Test all")).Clicked() {
-				a.testAll()
-			}
-			if ui.Button(c, tr("Paste link")).Clicked() {
-				a.paste(mygo.Clipboard.ReadText())
-			}
-			if primaryButton(c, tr("Add node")).Clicked() {
-				a.v.edit = newEditor(nil)
-			}
+func (a *App) nodes(p *palette) {
+	pt, px, pb := a.pagePad()
+	ui.Shortcut(ui.Cmd, ui.KeyV, func() { a.paste(mygo.Clipboard.ReadText()) })
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(pt, px, pb)).Children(func() {
+		a.pageHead(p, pageNodes, func() {
+			button(tr("Test all")).Hidden(func() bool { return len(a.nodeList()) == 0 }).OnClick(a.testAll)
+			button(tr("Paste link")).OnClick(func() { a.paste(mygo.Clipboard.ReadText()) })
+			primaryButton(tr("Add node")).OnClick(func() { a.edit.Set(newEditor(nil)) })
 		})
-		if len(a.st.Nodes) == 0 {
-			ui.Column(c).Grow(1).Center().Gap(10).Children(func() {
-				slant(display(c, tr("No nodes yet."), 44)).TextColor(p.muted)
-				ui.Text(c, tr("Paste a tsudoku:// link, or add one by hand.")).FontSize(13).TextColor(p.muted)
+		ui.Show(func() bool { return len(a.nodeList()) == 0 }, func() {
+			ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(10)).Children(func() {
+				display(tr("No nodes yet."), 44).Style(slant(), s.TextColor(p.muted))
+				ui.Text(tr("Paste a tsudoku:// link, or add one by hand.")).Style(s.FontSize(13), s.TextColor(p.muted))
 			})
-			return
-		}
-		nodes := a.st.Nodes
-		a.v.nodeList.Key = func(i int) any { return nodes[i].ID }
-		ui.List(c, &a.v.nodeList, len(nodes), func(i int) { a.nodeRow(c, p, i) }).Grow(1)
+		}, func() {
+			ui.List(a.nodeList, func(n profile.Node) string { return n.ID }, func(n profile.Node, r ui.ListRow) {
+				a.nodeRow(p, n, r)
+			}).RowHeight(68).MoveAnimation(ui.Snappy).Style(s.Grow(1))
+		})
 	})
-	a.sheet(c, p)
-	a.share(c, p)
 }
 
-func (a *App) nodeRow(c *ui.Context, p *palette, i int) {
-	n := &a.st.Nodes[i]
-	c = c.Key(n.ID)
-	on := n.ID == a.st.Current
-	row := ui.Row(c).Height(68).Padding(0, 4).Gap(20).BorderWidth(0, 0, 1, 0).BorderColor(p.rule).
-		Cursor(ui.CursorPointer).Focusable().Label(n.Name).
-		Transition(ui.ElementTransition{Animation: &ui.Smooth, Enter: &ui.Motion{Y: 8, Opacity: 0}, Exit: &ui.Motion{Collapse: true, Opacity: 0}})
-	hot := row.Hovered() || row.FocusWithin()
-	row.Background(row.AnimateColor("bg", p.ink.Alpha(0.035*b2f(hot)), ui.Snappy))
+func (a *App) nodeRow(p *palette, n profile.Node, r ui.ListRow) {
+	cls := a.v.cls
+	on := func() bool { return a.node() != nil && a.node().ID == n.ID }
+	row := ui.Row().Focusable().Role(ui.RoleButton).Label(n.Name).Group().Style(
+		s.Height(68), s.Padding(0, 4), s.Gap(20), s.BorderWidth(0, 0, 1, 0), s.BorderColor(p.rule),
+		s.Cursor(s.CursorPointer), s.Background(p.ink.Alpha(0)),
+		s.Hover(s.Background(p.ink.Alpha(0.035))), s.FocusWithin(s.Background(p.ink.Alpha(0.035))), colorsTo,
+	)
+	if cur.depth == puffy {
+		row.Style(s.Radius(18), s.BorderColor(p.faint), s.When(on, s.Background(p.accent.Alpha(0.14))))
+	}
 	row.Children(func() {
-		ui.Box(c).Size(7, 7).Background(p.accent).Opacity(row.AnimateTo("on", b2f(on), ui.Snappy))
-		ui.Text(c, strconv.Itoa(i+1)).Font(mono).FontSize(10).TextColor(p.muted).Width(18)
-		ui.Column(c).Grow(1).Shrink(1).Gap(4).Children(func() {
-			ui.Text(c, n.Name).FontSize(15).FontWeight(500).SingleLine()
-			ui.Text(c, n.Config.Server).Font(mono).FontSize(11).TextColor(p.muted).SingleLine()
+		mark := ui.Box().Style(s.Width(7), s.Height(7), s.Background(p.accent), s.Opacity(0), s.When(on, s.Opacity(1)), snappy)
+		if cur.depth == puffy {
+			mark.Style(s.Radius(3.5), s.Background(p.hot))
+		}
+		ui.Text(func() string { return strconv.Itoa(r.Index() + 1) }).Style(monoStyle(10, p.muted), s.Width(18))
+		ui.Column().Style(s.Grow(1), s.Shrink(1), s.Gap(4), s.MinWidth(0)).Children(func() {
+			ui.Text(n.Name).Style(s.FontSize(15), s.FontWeight(s.Medium), s.SingleLine(true))
+			ui.Text(n.Config.Server).Style(monoStyle(11, p.muted), s.SingleLine(true))
 		})
 		for _, t := range traits(&n.Config) {
-			ui.Text(c, t).Font(mono).FontSize(10).LetterSpacing(0.4).TextColor(p.muted).
-				Padding(3, 7).Border(1, p.rule).Radius(rad(3)).NoWrap()
+			ui.Text(t).Style(monoStyle(10, p.muted), s.LetterSpacing(0.4), s.Padding(3, 7), s.BorderWidth(1),
+				s.BorderColor(p.rule), s.Radius(pill(20, 3)), s.NoWrap(true))
 		}
-		a.latency(c, p, n.ID)
-		toolsOp := b2f(hot)
+		a.latency(p, n.ID)
+		tools := ui.Row().Style(s.Gap(2), s.Opacity(0), s.GroupHover(s.Opacity(1)), s.GroupFocusWithin(s.Opacity(1)), colorsTo)
 		if mobile {
-			toolsOp = max(0.68, toolsOp)
+			tools.Style(s.Opacity(0.7))
 		}
-		ui.Row(c).Gap(2).Opacity(row.AnimateTo("tools", toolsOp, ui.Snappy)).Children(func() {
-			if iconButton(c, p, "qr-code", tr("Share")) {
-				a.v.qr = n.ID
-			}
-			if iconButton(c, p, "pencil", tr("Edit")) {
-				a.v.edit = newEditor(n)
-			}
+		tools.Children(func() {
+			iconButton(p, "qr-code", tr("Share"), func() { a.qr.Set(n.ID) })
+			iconButton(p, "pencil", tr("Edit"), func() { a.edit.Set(newEditor(&n)) })
 		})
-		if !medium(c) {
-			if on {
-				label(c, tr("In use")).TextColor(p.hot).Width(52)
-			} else {
-				ui.Box(c).Width(52)
-			}
+		if !cls.medium {
+			ui.Box().Style(s.Width(52)).Children(func() {
+				ui.Show(on, func() { label(tr("In use"), p.hot) })
+			})
 		}
 	})
-	if row.Clicked() {
+	row.OnClick(func() {
 		if a.st.Current != n.ID {
 			mygo.Haptics.Selection()
 		}
 		a.use(n.ID)
+	})
+}
+
+// latencyOf is a node's test as it shows: its text and color, and
+// whether it waits.
+func (a *App) latencyOf(p *palette, id string) (string, s.Color, bool) {
+	d, tested := a.testOf(id)
+	switch {
+	case !tested:
+		return "— ms", p.muted.Alpha(0.6), false
+	case d == nil:
+		return "— ms", p.muted, true
+	case d.Error == "timeout":
+		return tr("timed out"), p.danger, false
+	case d.Error != "":
+		return tr("failed"), p.danger, false
 	}
+	return strconv.Itoa(d.MS) + " ms", msColor(p, d.MS), false
 }
 
 // latency is a node's last test, which a click runs again.
-func (a *App) latency(c *ui.Context, p *palette, id string) {
-	d, tested := a.v.tests[id]
-	b := ui.Box(c.Key("latency")).Width(64).Height(30).Center().Radius(rad(5)).Cursor(ui.CursorPointer).
-		Focusable().Label(tr("Test the latency")).Tooltip(tr("Test the latency"))
-	b.Background(b.AnimateColor("bg", p.ink.Alpha(0.07*b2f(b.Hovered() || b.Pressed())), ui.Snappy))
-	s, col, op := "— ms", p.muted, float32(0.5)
-	switch {
-	case !tested:
-	case d == nil:
-		op = 0.3 + 0.7*pulse(b, "wait", time.Second)
-	case d.Error == "timeout":
-		s, col, op = tr("timed out"), p.danger, 1
-	case d.Error != "":
-		s, col, op = tr("failed"), p.danger, 1
-		b.Tooltip(d.Error)
-	default:
-		s, col, op = strconv.Itoa(d.MS)+" ms", p.ink, 1
-		if d.MS >= 800 {
-			col = p.danger
-		} else if d.MS >= 300 {
-			col = p.hot
+func (a *App) latency(p *palette, id string) {
+	type lat struct {
+		text string
+		col  s.Color
+		wait bool
+	}
+	at := func() lat { t, c, w := a.latencyOf(p, id); return lat{t, c, w} }
+	tip := func() string {
+		if d, ok := a.testOf(id); ok && d != nil && d.Error != "" && d.Error != "timeout" {
+			return d.Error
 		}
+		return tr("Test the latency")
 	}
-	b.Children(func() {
-		ui.Text(c, s).Font(mono).FontSize(11).TextColor(col).Opacity(op).NoWrap().
-			ContentTransition(ui.ContentTransition{Numeric: true})
-	})
-	if b.Clicked() {
-		a.test(id)
+	ui.Box().Focusable().Role(ui.RoleButton).Label(tr("Test the latency")).Tooltip(tip).Style(
+		s.Width(64), s.Height(30), s.Align(s.Center), s.Justify(s.Center), s.Radius(pill(30, 5)), s.Cursor(s.CursorPointer),
+		s.Background(p.ink.Alpha(0)), s.Hover(s.Background(p.ink.Alpha(0.07))), s.Pressed(s.Background(p.ink.Alpha(0.1))), colorsTo,
+	).Children(func() {
+		ui.DynamicOn(at, func(l lat) {
+			t := ui.Text(l.text).Style(monoStyle(11, l.col), s.NoWrap(true))
+			if l.wait {
+				t.Style(breathe(0.3))
+			}
+		})
+	}).OnClick(func() { a.test(id) })
+}
+
+// msColor is a delay's color: good, slow, or bad.
+func msColor(p *palette, ms int) s.Color {
+	switch {
+	case ms >= 800:
+		return p.danger
+	case ms >= 300:
+		return p.hot
 	}
+	return p.good
 }
 
 // testAll tests every node.
@@ -165,6 +169,17 @@ func (a *App) testAll() {
 		ids[i] = n.ID
 	}
 	a.test(ids...)
+}
+
+// testing reports whether a test is under way.
+func (a *App) testing() bool {
+	a.t.nodes.Get()
+	for _, d := range a.v.tests {
+		if d == nil {
+			return true
+		}
+	}
+	return false
 }
 
 // test tests the nodes of ids, each through a client of its own: by the
@@ -186,6 +201,7 @@ func (a *App) test(ids ...string) {
 	if len(l) == 0 {
 		return
 	}
+	bump(a.t.nodes)
 	if s := a.ses; s.phase == running {
 		for i := range l {
 			s.send(ctl.Command{Test: &l[i]})
@@ -217,12 +233,14 @@ func (a *App) untested(why string) {
 			a.v.tests[id] = &ctl.Delay{ID: id, Error: why}
 		}
 	}
+	bump(a.t.nodes)
 }
 
 // tested keeps a test's result.
 func (a *App) tested(d *ctl.Delay) {
 	if _, ok := a.v.tests[d.ID]; ok {
 		a.v.tests[d.ID] = d
+		bump(a.t.nodes)
 	}
 }
 
@@ -231,6 +249,9 @@ func traits(cfg *profile.Config) []string {
 	var t []string
 	if cfg.HTTPHT.Enable {
 		t = append(t, "HTTPHT")
+	}
+	if cfg.LowEntropy {
+		t = append(t, "LOW ENTROPY")
 	}
 	switch cfg.UDP {
 	case "off":
@@ -255,6 +276,13 @@ func (a *App) use(id string) {
 	a.restart()
 }
 
+// nodesChanged saves the nodes and tells the views.
+func (a *App) nodesChanged() {
+	bump(a.t.nodes)
+	a.save()
+	a.syncTray()
+}
+
 // paste adds the nodes of the links, or the configuration, in s.
 func (a *App) paste(s string) {
 	s = strings.TrimSpace(s)
@@ -265,8 +293,7 @@ func (a *App) paste(s string) {
 			return
 		}
 		a.st.Add("", cfg)
-		a.save()
-		a.syncTray()
+		a.nodesChanged()
 		mygo.Haptics.Light()
 		a.toast(tr("Added a node."))
 		return
@@ -290,61 +317,71 @@ func (a *App) paste(s string) {
 		a.toast(strconv.Itoa(added) + tr(" nodes added."))
 	}
 	mygo.Haptics.Light()
-	a.save()
-	a.syncTray()
+	a.nodesChanged()
 }
 
 // editor is a node as its sheet edits it.
 type editor struct {
-	id                       string // "" for a new node
-	base                     profile.Config
-	name, server, key, priv  string
-	show                     bool // the private key
-	udp                      int
-	conns, padding           float64
-	httpht                   bool
-	host, rules, dns, expose string
-	err                      string
-	deleting                 bool
+	id   string // "" for a new node
+	base profile.Config
+
+	name, server, key, priv *ui.Signal[string]
+	show                    *ui.Signal[bool] // the private key
+	udp                     *ui.Signal[int]
+	conns, padding          *ui.Signal[float64]
+	httpht, lowEntropy      *ui.Signal[bool]
+	host, rules, dns        *ui.Signal[string]
+	expose                  *ui.Signal[string]
+	err                     *ui.Signal[string]
+	deleting                *ui.Signal[bool]
 }
 
 var udpModes = []string{"off", "on", "force"}
 
 func newEditor(n *profile.Node) *editor {
-	if n == nil {
-		return &editor{base: profile.Defaults(), udp: 1, conns: 2}
+	cfg := profile.Defaults()
+	e := &editor{}
+	name := ""
+	if n != nil {
+		cfg, name, e.id = n.Config, n.Name, n.ID
 	}
-	cfg := n.Config
-	e := &editor{id: n.ID, base: cfg, name: n.Name, server: cfg.Server, key: cfg.ServerKey, priv: cfg.PrivateKey,
-		udp: max(0, slices.Index(udpModes, cfg.UDP)), conns: float64(max(cfg.Conns, 1)), padding: cfg.PaddingRate,
-		httpht: cfg.HTTPHT.Enable, host: cfg.HTTPHT.Host,
-		rules: strings.Join(cfg.Rules, "\n"), dns: strings.Join(cfg.DNS, "\n")}
+	e.base = cfg
+	e.name, e.server, e.key, e.priv = ui.NewSignal(name), ui.NewSignal(cfg.Server), ui.NewSignal(cfg.ServerKey), ui.NewSignal(cfg.PrivateKey)
+	e.show = ui.NewSignal(false)
+	e.udp = ui.NewSignal(max(0, slices.Index(udpModes, cfg.UDP)))
+	e.conns, e.padding = ui.NewSignal(float64(max(cfg.Conns, 1))), ui.NewSignal(cfg.PaddingRate)
+	e.httpht, e.lowEntropy = ui.NewSignal(cfg.HTTPHT.Enable), ui.NewSignal(cfg.LowEntropy)
+	e.host = ui.NewSignal(cfg.HTTPHT.Host)
+	e.rules, e.dns = ui.NewSignal(strings.Join(cfg.Rules, "\n")), ui.NewSignal(strings.Join(cfg.DNS, "\n"))
 	names := make([]string, 0, len(cfg.Expose))
 	for k := range cfg.Expose {
 		names = append(names, k)
 	}
 	slices.Sort(names)
+	var ex []string
 	for _, k := range names {
-		e.expose += k + " = " + cfg.Expose[k] + "\n"
+		ex = append(ex, k+" = "+cfg.Expose[k])
 	}
-	e.expose = strings.TrimSuffix(e.expose, "\n")
+	e.expose = ui.NewSignal(strings.Join(ex, "\n"))
+	e.err, e.deleting = ui.NewSignal(""), ui.NewSignal(false)
 	return e
 }
 
 // config is the configuration the editor holds, or why it holds none.
 func (e *editor) config() (profile.Config, error) {
 	cfg := e.base
-	cfg.Server = strings.TrimSpace(e.server)
-	cfg.ServerKey = strings.TrimSpace(e.key)
-	cfg.PrivateKey = strings.TrimSpace(e.priv)
-	cfg.UDP = udpModes[e.udp]
-	cfg.Conns = int(e.conns)
-	cfg.PaddingRate = e.padding
-	cfg.HTTPHT = profile.HTTPHT{Enable: e.httpht, Host: strings.TrimSpace(e.host)}
-	cfg.Rules = lines(e.rules)
-	cfg.DNS = lines(e.dns)
+	cfg.Server = strings.TrimSpace(e.server.Peek())
+	cfg.ServerKey = strings.TrimSpace(e.key.Peek())
+	cfg.PrivateKey = strings.TrimSpace(e.priv.Peek())
+	cfg.UDP = udpModes[e.udp.Peek()]
+	cfg.Conns = int(e.conns.Peek())
+	cfg.PaddingRate = e.padding.Peek()
+	cfg.LowEntropy = e.lowEntropy.Peek()
+	cfg.HTTPHT = profile.HTTPHT{Enable: e.httpht.Peek(), Host: strings.TrimSpace(e.host.Peek())}
+	cfg.Rules = lines(e.rules.Peek())
+	cfg.DNS = lines(e.dns.Peek())
 	cfg.Expose = nil
-	for _, l := range lines(e.expose) {
+	for _, l := range lines(e.expose.Peek()) {
 		k, v, ok := strings.Cut(l, "=")
 		if !ok {
 			k, v, ok = strings.Cut(l, " ")
@@ -391,10 +428,10 @@ func lines(s string) []string {
 func (a *App) commit(e *editor) {
 	cfg, err := e.config()
 	if err != nil {
-		e.err = err.Error()
+		e.err.Set(err.Error())
 		return
 	}
-	name := strings.TrimSpace(e.name)
+	name := strings.TrimSpace(e.name.Peek())
 	if n := a.st.Node(e.id); n != nil {
 		if name == "" {
 			name = cfg.Server
@@ -407,9 +444,8 @@ func (a *App) commit(e *editor) {
 		a.st.Add(name, cfg)
 	}
 	mygo.Haptics.Light()
-	a.save()
-	a.syncTray()
-	a.v.edit = nil
+	a.nodesChanged()
+	a.edit.Set(nil)
 }
 
 // remove deletes the node of id, stopping the session if it ran it.
@@ -425,251 +461,274 @@ func (a *App) remove(id string) {
 		}
 	}
 	mygo.Haptics.Light()
-	a.save()
-	a.syncTray()
-	a.v.edit = nil
+	a.nodesChanged()
+	a.edit.Set(nil)
 }
 
-// layer is what opens over a page. On a phone it is a part of the page's
-// tree, drawn as cheaply as the page and closed by the window's back
-// (view); elsewhere, a dialog in the overlay. A tap on the backdrop
-// closes it.
-func layer(c *ui.Context, key string, dim float32, open *bool, fn func(backdrop, panel ui.Element)) {
-	if !compact(c) {
-		ui.DialogBase(c, open, func(backdrop, panel ui.Element) {
-			if panel.OverlayShortcut(0, ui.KeyBack) { // Android's back, as Escape
-				*open = false
-			}
-			backdrop.Background(ui.RGBA(10, 10, 9, dim))
-			fn(backdrop, panel)
-		})
-		return
-	}
-	if !*open {
-		return
-	}
-	// Over the system's bars too, as the overlay, the keyboard aside: the
-	// root keeps the page inside them.
-	top, right, _, left := c.SafeArea()
-	foot := layerFoot(c)
-	// The dim, on its own, fades in and out cheaply.
-	ui.Box(c.Key(key + ".dim")).Absolute().Left(-left).Top(-top).Right(-right).Bottom(-foot).Background(ui.RGBA(10, 10, 9, dim)).
-		Transition(ui.ElementTransition{Duration: 220 * time.Millisecond, Ease: ui.EaseOut, Enter: &ui.Motion{Opacity: 0}, Exit: &ui.Motion{Opacity: 0}})
-	back := ui.Box(c.Key(key)).Absolute().Left(-left).Top(-top).Right(-right).Bottom(-foot).Center()
-	if back.Clicked() {
-		*open = false
-	}
-	back.Children(func() {
-		panel := ui.Box(c).Role(ui.RoleDialog)
-		panel.Clicked() // a tap on it is not one on the backdrop
-		panel.Children(func() { fn(back, panel) })
+// openOf is whether v holds a value, as a signal a dialog opens by:
+// closing it, as Escape or a tap outside do, sets v back to its zero.
+func openOf[T comparable](v *ui.Signal[T]) *ui.Signal[bool] {
+	var zero T
+	open := ui.NewSignal(ui.Untrack(v.Get) != zero)
+	ui.Watch(func() bool { return v.Get() != zero }, func(on, _ bool) { open.Set(on) })
+	ui.Watch(open.Get, func(on, _ bool) {
+		if !on && v.Peek() != zero {
+			v.Set(zero)
+		}
 	})
+	return open
 }
 
 // keyboardUp is the least bottom inset taken for the keyboard's, not the
 // system's bar.
 const keyboardUp = 120
 
-// layerFoot is the room at the foot of what layer opens that the system
-// covers: on a phone, its bar, which the layer reaches under, but not the
-// keyboard, above which it ends as the page does; in a dialog, over the
-// whole window, both.
-func layerFoot(c *ui.Context) float32 {
-	_, _, bot, _ := c.SafeArea()
-	if compact(c) && bot > keyboardUp {
-		return 0
+// dim is the backdrop of what opens over the page.
+func dim(a float32) s.Attr { return s.Background(s.RGBA(10, 10, 9, a)) }
+
+// sheetStyle makes a panel a page over the window's right side: on a
+// phone all of it, sliding in whole, as a page pushed.
+func (a *App) sheetStyle(p *palette, backdrop, panel ui.Element) {
+	backdrop.Style(s.Align(s.End), s.Justify(s.Start), dim(0.24))
+	if a.v.phone {
+		w := ui.Untrack(ui.Current().Size().Get).Width
+		backdrop.Style(s.Padding(0))
+		panel.Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(p.paper),
+			ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 280 * time.Millisecond, Ease: ui.EaseOut}}),
+			s.Enter(s.X(w)), s.Exit(s.X(w)))
+		return
 	}
-	return bot
+	panel.Style(s.Width(480), s.Height(s.Fill), s.Background(p.paper), s.BorderWidth(0, 0, 0, cur.stroke), s.BorderColor(p.rule),
+		ui.Animate(&ui.Transition{Animation: ui.Smooth}), s.Enter(s.X(48), s.Opacity(0)), s.Exit(s.X(48), s.Opacity(0)))
+	switch cur.depth {
+	case soft:
+		panel.Style(s.Shadow(s.BoxShadow{X: -12, Blur: 48, Color: s.RGBA(0, 0, 0, 0.14)}))
+	case puffy:
+		panel.Style(s.BorderColor(p.accent.Alpha(0.5)), s.Radius(28, 0, 0, 28),
+			s.Shadow(s.BoxShadow{X: -10, Blur: 40, Color: p.hot.Alpha(0.18)}))
+	}
 }
 
-// sheet is the editor, a sheet over the right of the window.
-func (a *App) sheet(c *ui.Context, p *palette) {
-	e := a.v.edit
-	open := e != nil
-	narrow := compact(c)
-	layer(c, "edit", 0.24, &open, func(backdrop, panel ui.Element) {
-		backdrop.AlignItems(ui.End).Justify(ui.Start)
-		sheet(c, p, panel, narrow)
-		bar := c.TitleBar()
-		top, _, _, _ := c.SafeArea()
-		bot := layerFoot(c)
-		px, topPad := float32(32), max(bar.Height, 28)+8
-		if narrow {
-			px, topPad = 20, top+16
-		} else if mobile {
-			topPad = max(top+18, 24)
+// editSheet is the editor, a sheet over the right of the window.
+func (a *App) editSheet(p *palette) {
+	open := openOf(a.edit)
+	c := ui.Current()
+	ui.DialogBase(open, func(backdrop, panel ui.Element) {
+		e := a.edit.Peek()
+		if e == nil {
+			return
 		}
-		ui.Row(c).Padding(topPad, px, 20).AlignItems(ui.End).Children(func() {
-			ui.Column(c).Grow(1).Shrink(1).Gap(10).Children(func() {
-				head := tr("Edit node")
+		a.sheetStyle(p, backdrop, panel)
+		panel.Label(tr("Edit node"))
+		safe := c.SafeArea()
+		bar := c.TitleBar()
+		px := float32(32)
+		if a.v.phone {
+			px = 20
+		}
+		ui.Row().Style(s.Padding(0, px, 20), s.Align(s.End), s.Dynamic(func() s.Attr {
+			top := max(bar.Get().Height, 28) + 8
+			if mobile {
+				top = max(safe.Get().Top+16, 24)
+			}
+			return s.PaddingTop(top)
+		})).Children(func() {
+			ui.Column().Style(s.Grow(1), s.Shrink(1), s.Gap(10), s.MinWidth(0)).Children(func() {
+				h := tr("Edit node")
 				if e.id == "" {
-					head = tr("New node")
+					h = tr("New node")
 				}
-				label(c, head).TextColor(p.muted)
-				title := strings.TrimSpace(e.name)
-				if title == "" {
-					title = tr("Untitled")
-				}
-				display(c, title, 36).SingleLine()
-			})
-			if iconButton(c, p, "x", tr("Close")) {
-				a.v.edit = nil
-			}
-		})
-		hairline(c, p)
-		ui.Scroll(c).Grow(1).Children(func() {
-			ui.Column(c).Padding(24, px, 32).Gap(18).Children(func() {
-				section(c, p, 1, tr("Server"))
-				field(c, p, tr("Name"), &e.name).Placeholder(tr("Tokyo")).ReturnKey(ui.ReturnNext)
-				field(c, p, tr("Server"), &e.server).Font(mono).Placeholder("example.com:443").
-					Keyboard(ui.KeyboardURL).Capitalize(ui.CapitalizeNone).Autocorrect(false).ReturnKey(ui.ReturnNext)
-				field(c, p, tr("Server key"), &e.key).Font(mono).
-					Capitalize(ui.CapitalizeNone).Autocorrect(false).ReturnKey(ui.ReturnNext)
-				ui.Column(c).Gap(6).Children(func() {
-					label(c, tr("Private key")).TextColor(p.muted)
-					ui.Row(c).Gap(8).Children(func() {
-						in := underline(c, p, &e.priv).Font(mono).Grow(1).
-							Capitalize(ui.CapitalizeNone).Autocorrect(false).ReturnKey(ui.ReturnDone)
-						if !e.show {
-							in.Password()
-						}
-						ic, tip := "eye", tr("Show")
-						if e.show {
-							ic, tip = "eye-off", tr("Hide")
-						}
-						if iconButton(c, p, ic, tip) {
-							e.show = !e.show
-						}
-					})
-				})
-
-				section(c, p, 2, tr("Transport"))
-				ui.Row(c).Wrap().Gap(24).Children(func() {
-					ui.Column(c).Gap(8).Shrink(0).Children(func() {
-						label(c, "UDP").TextColor(p.muted)
-						e.udp, _ = choice(c, p, "udp", e.udp, tr("Off"), tr("On"), tr("Force"))
-					})
-					ui.Column(c).Gap(8).Children(func() {
-						label(c, tr("Sessions")).TextColor(p.muted)
-						ui.NumberInput(c, &e.conns, 1, 16, 1)
-					})
-					ui.Column(c).Gap(8).Children(func() {
-						label(c, tr("Padding")).TextColor(p.muted)
-						ui.NumberInput(c, &e.padding, 0, 1, 0.05)
-					})
-				})
-				ui.Row(c).Gap(12).Children(func() {
-					ui.Switch(c, &e.httpht).Label("HTTPHT")
-					ui.Column(c).Grow(1).Shrink(1).Gap(2).Children(func() {
-						ui.Text(c, tr("Connect over HTTP")).FontSize(13).FontWeight(500)
-						ui.Text(c, tr("For networks that pass only the web.")).FontSize(12).TextColor(p.muted)
-					})
-				})
-				if e.httpht {
-					field(c, p, tr("Host"), &e.host).Font(mono).Placeholder("https://cdn.example.com/path").
-						Keyboard(ui.KeyboardURL).Capitalize(ui.CapitalizeNone).Autocorrect(false).ReturnKey(ui.ReturnDone)
-				}
-
-				section(c, p, 3, tr("Routing"))
-				area(c, p, tr("Rules"), &e.rules, tr("One a line; none, the settings'."))
-				area(c, p, "DNS", &e.dns, tr("DoH servers, one a line; none, the settings'."))
-
-				section(c, p, 4, tr("Expose"))
-				area(c, p, tr("Services"), &e.expose, "ssh = 192.168.1.1:22")
-			})
-		})
-		hairline(c, p)
-		ui.Column(c).Padding(16, px, max(20, bot+12)).Gap(10).Children(func() {
-			if e.err != "" {
-				ui.Text(c, e.err).FontSize(12).TextColor(p.danger)
-			}
-			ui.Row(c).Gap(8).Children(func() {
-				if e.id != "" {
-					del := tr("Delete")
-					if e.deleting {
-						del = tr("Delete — sure?")
+				label(h, p.muted)
+				display(func() string {
+					if t := strings.TrimSpace(e.name.Get()); t != "" {
+						return t
 					}
-					b := ui.Button(c, del).TextColor(p.danger)
-					if b.Clicked() {
-						if e.deleting {
+					return tr("Untitled")
+				}, 36).Style(s.SingleLine(true))
+			})
+			iconButton(p, "x", tr("Close"), func() { a.edit.Set(nil) })
+		})
+		hairline(p)
+		ui.ScrollView().Style(s.Grow(1)).Children(func() {
+			ui.Column().Style(s.Padding(24, px, 32), s.Gap(18)).Children(func() {
+				section(p, 1, tr("Server"))
+				field(p, tr("Name"), e.name, func(in *ui.TextInputElement) {
+					in.Placeholder(tr("Tokyo")).ReturnKey(ui.ReturnNext)
+				})
+				field(p, tr("Server"), e.server, func(in *ui.TextInputElement) {
+					in.Placeholder("example.com:443").Keyboard(ui.KeyboardURL).Capitalize(ui.CapitalizeNone).
+						Autocorrect(false).ReturnKey(ui.ReturnNext).Style(s.Font(mono))
+				})
+				field(p, tr("Server key"), e.key, func(in *ui.TextInputElement) {
+					in.Capitalize(ui.CapitalizeNone).Autocorrect(false).ReturnKey(ui.ReturnNext).Style(s.Font(mono))
+				})
+				ui.Column().Style(s.Gap(6)).Children(func() {
+					label(tr("Private key"), p.muted)
+					ui.Row().Style(s.Gap(8)).Children(func() {
+						in := underline(p, e.priv)
+						in.Password(func() bool { return !e.show.Get() }).Capitalize(ui.CapitalizeNone).Autocorrect(false).
+							ReturnKey(ui.ReturnDone).Label(tr("Private key"))
+						in.Style(s.Font(mono), s.Grow(1))
+						eye(p, e.show)
+					})
+				})
+
+				section(p, 2, tr("Transport"))
+				ui.Row().Style(s.Wrap(true), s.Gap(24)).Children(func() {
+					ui.Column().Style(s.Gap(8), s.NoShrink(true)).Children(func() {
+						label("UDP", p.muted)
+						choice(p, "udp", []string{tr("Off"), tr("On"), tr("Force")}, e.udp.Get, e.udp.Set)
+					})
+					ui.Column().Style(s.Gap(8)).Children(func() {
+						label(tr("Sessions"), p.muted)
+						ui.NumberInput(e.conns, 1, 16, 1)
+					})
+					ui.Column().Style(s.Gap(8)).Children(func() {
+						label(tr("Padding"), p.muted)
+						ui.NumberInput(e.padding, 0, 1, 0.05)
+					})
+				})
+				option(p, e.lowEntropy, tr("Low entropy"),
+					tr("Every byte with about 3 bits set, the handshake too, as the original sudoku's layout. Any server takes it."))
+				option(p, e.httpht, tr("Connect over HTTP"), tr("For networks that pass only the web."))
+				ui.Show(e.httpht, func() {
+					field(p, tr("Host"), e.host, func(in *ui.TextInputElement) {
+						in.Placeholder("https://cdn.example.com/path").Keyboard(ui.KeyboardURL).Capitalize(ui.CapitalizeNone).
+							Autocorrect(false).ReturnKey(ui.ReturnDone).Style(s.Font(mono))
+					})
+				})
+
+				section(p, 3, tr("Routing"))
+				area(p, tr("Rules"), e.rules, tr("One a line; none, the settings'."))
+				area(p, "DNS", e.dns, tr("DoH servers, one a line; none, the settings'."))
+
+				section(p, 4, tr("Expose"))
+				area(p, tr("Services"), e.expose, "ssh = 192.168.1.1:22")
+			})
+		})
+		hairline(p)
+		ui.Column().Style(s.Padding(16, px, 20), s.Gap(10), s.Dynamic(func() s.Attr {
+			return s.PaddingBottom(max(20, safe.Get().Bottom+12))
+		})).Children(func() {
+			ui.Show(func() bool { return e.err.Get() != "" }, func() {
+				ui.Text(e.err).Style(s.FontSize(12), s.TextColor(p.danger))
+			})
+			ui.Row().Style(s.Gap(8)).Children(func() {
+				if e.id != "" {
+					button(func() string {
+						if e.deleting.Get() {
+							return tr("Delete — sure?")
+						}
+						return tr("Delete")
+					}).Style(s.TextColor(p.danger)).OnClick(func() {
+						if e.deleting.Peek() {
 							a.remove(e.id)
 							return
 						}
-						e.deleting = true
-					}
+						e.deleting.Set(true)
+					})
 				}
-				ui.Spacer(c)
-				if ui.Button(c, tr("Cancel")).Clicked() {
-					a.v.edit = nil
-				}
-				if primaryButton(c, tr("Save")).Clicked() {
-					a.commit(e)
-				}
+				ui.Spacer()
+				button(tr("Cancel")).OnClick(func() { a.edit.Set(nil) })
+				primaryButton(tr("Save")).OnClick(func() { a.commit(e) })
 			})
 		})
 	})
-	if !open {
-		a.v.edit = nil
-	}
 }
 
-// share shows a node's link as a QR code, to scan into another device.
-func (a *App) share(c *ui.Context, p *palette) {
-	n := a.st.Node(a.v.qr)
-	open := n != nil
-	w, _ := c.Size()
-	pw := float32(380)
-	if w > 0 && w-32 < pw {
-		pw = max(w-32, 260)
+// option is a switch of the editor, its name and what it does beside it.
+func option(p *palette, on *ui.Signal[bool], name, hint string) {
+	ui.Row().Style(s.Gap(12), s.Align(s.Start)).Children(func() {
+		ui.Switch(on, "").Label(name)
+		ui.Column().Style(s.Grow(1), s.Shrink(1), s.Gap(2)).Children(func() {
+			ui.Text(name).Style(s.FontSize(13), s.FontWeight(s.Medium))
+			ui.Text(hint).Style(s.FontSize(12), s.LineHeight(1.4), s.TextColor(p.muted))
+		}).OnClick(func() { on.Set(!on.Peek()) })
+	})
+}
+
+// eye shows and hides what show says, as a password's.
+func eye(p *palette, show *ui.Signal[bool]) ui.Element {
+	sz := float32(30)
+	if mobile {
+		sz = 44
 	}
-	layer(c, "share", 0.32, &open, func(backdrop, panel ui.Element) {
-		panel.Width(pw).Padding(28).Gap(16)
-		if mobile { // a card, its shadow too much for a phone's frame
-			framed(panel.Background(p.card).Radius(rad(24)), p)
-		} else {
-			raised(panel.Background(p.paper).Border(1, p.rule).Radius(rad(10)), p, 6, 0, 24, 64, ui.RGBA(0, 0, 0, 0.22))
+	name := func() string {
+		if show.Get() {
+			return tr("Hide")
 		}
-		panel.Transition(ui.ElementTransition{Animation: &ui.Snappy, Enter: &ui.Motion{Scale: 0.96, Opacity: 0}, Exit: &ui.Motion{Scale: 0.98, Opacity: 0}})
-		link := n.Config.Link(n.Name)
-		label(c, tr("Share")).TextColor(p.muted)
-		display(c, n.Name, 32).SingleLine()
-		qrCode(c, p, link).AlignSelf(ui.Center).Margin(4, 0)
-		ui.Row(c).Gap(8).Children(func() {
-			ui.Icon(c, icon["lock"]).FontSize(12).TextColor(p.hot)
-			ui.Text(c, tr("The link holds your private key: whoever has it connects as you.")).
-				FontSize(12).LineHeight(1.4).TextColor(p.muted).Shrink(1)
-		})
-		ui.Row(c).Wrap().Gap(8).Justify(ui.End).Children(func() {
-			if mobile {
-				if ui.Button(c, tr("Share")).Clicked() {
-					go mygo.Share(mygo.ShareOptions{Text: link})
-				}
+		return tr("Show")
+	}
+	return ui.Box().Focusable().Role(ui.RoleButton).Label(name).Tooltip(name).Style(
+		s.Width(sz), s.Height(sz), s.Radius(pill(sz, 5)), s.Align(s.Center), s.Justify(s.Center),
+		s.Cursor(s.CursorPointer), s.NoShrink(true), s.Background(p.ink.Alpha(0)),
+		s.Hover(s.Background(p.ink.Alpha(0.07))), s.Pressed(s.Background(p.ink.Alpha(0.12))), colorsTo,
+	).Children(func() {
+		ui.Icon(func() *ui.SVG {
+			if show.Get() {
+				return icon["eye-off"]
 			}
-			if ui.Button(c, tr("Copy link")).Clicked() {
+			return icon["eye"]
+		}).Style(s.FontSize(15), s.TextColor(p.ink)).ContentTransition(ui.ContentTransition{})
+	}).OnClick(func() { show.Set(!show.Peek()) })
+}
+
+// shareDialog shows a node's link as a QR code, to scan into another
+// device.
+func (a *App) shareDialog(p *palette) {
+	open := openOf(a.qr)
+	c := ui.Current()
+	ui.DialogBase(open, func(backdrop, panel ui.Element) {
+		n := a.st.Node(a.qr.Peek())
+		if n == nil {
+			return
+		}
+		w := ui.Untrack(c.Size().Get).Width
+		pw := float32(380)
+		if w > 0 && w-32 < pw {
+			pw = max(w-32, 260)
+		}
+		backdrop.Style(dim(0.32))
+		panel.Label(tr("Share"))
+		panel.Style(s.Width(pw), s.Padding(28), s.Gap(16), s.Background(p.paper), s.BorderWidth(1), s.BorderColor(p.rule),
+			s.Radius(rad(10)), raised(p, s.BoxShadow{Y: 24, Blur: 64, Color: s.RGBA(0, 0, 0, 0.22)}),
+			ui.Animate(&ui.Transition{Animation: ui.Snappy}), s.Enter(s.Scale(0.96), s.Opacity(0)), s.Exit(s.Scale(0.98), s.Opacity(0)))
+		if mobile {
+			panel.Style(s.Background(p.card), s.Radius(rad(24)))
+		}
+		link := n.Config.Link(n.Name)
+		label(tr("Share"), p.muted)
+		display(n.Name, 32).Style(s.SingleLine(true))
+		qrCode(link).Style(s.AlignSelf(s.Center), s.Margin(4, 0))
+		ui.Row().Style(s.Gap(8), s.Align(s.Start)).Children(func() {
+			ui.Icon(icon["lock"]).Style(s.FontSize(12), s.TextColor(p.hot))
+			ui.Text(tr("The link holds your private key: whoever has it connects as you.")).
+				Style(s.FontSize(12), s.LineHeight(1.4), s.TextColor(p.muted), s.Shrink(1))
+		})
+		ui.Row().Style(s.Wrap(true), s.Gap(8), s.Justify(s.End)).Children(func() {
+			if mobile {
+				button(tr("Share")).OnClick(func() { go mygo.Share(mygo.ShareOptions{Text: link}) })
+			}
+			button(tr("Copy link")).OnClick(func() {
 				mygo.Clipboard.Write(transfer.TextData(link), mygo.ClipboardOptions{Concealed: true})
 				a.toast(tr("Copied."))
-			}
-			if primaryButton(c, tr("Done")).Clicked() {
-				a.v.qr = ""
-			}
+			})
+			primaryButton(tr("Done")).OnClick(func() { a.qr.Set("") })
 		})
 	})
-	if !open {
-		a.v.qr = ""
-	}
 }
 
 // qrCode draws s as a QR code in ink on paper, its modules crisp.
-func qrCode(c *ui.Context, p *palette, s string) ui.Element {
+func qrCode(str string) ui.Element {
 	const side = 232
-	code, err := qr.Encode(s, qr.M)
+	code, err := qr.Encode(str, qr.M)
 	// Dark modules on light, whatever the theme: not every scanner reads
 	// a code inverted.
-	box := ui.Box(c).Size(side, side).Background(skins[0].light.paper).Radius(rad(6)).Cache()
+	box := ui.Box().Style(s.Width(side), s.Height(side), s.Background(s.Hex("#FBFAF7")), s.Radius(rad(6))).Cache()
 	if err != nil {
 		return box
 	}
-	ink := skins[0].light.ink
+	ink := s.Hex("#121211")
 	return box.Draw(func(pt *ui.Painter, r ui.Rect) {
 		n := code.Size + 8 // a quiet zone of four modules
 		m := r.W / float32(n)
@@ -683,111 +742,31 @@ func qrCode(c *ui.Context, p *palette, s string) ui.Element {
 	})
 }
 
-// The parts of a page.
-
 // pageHead is a page's number, title and actions.
-func pageHead(c *ui.Context, p *palette, pg page, actions func()) {
-	if compact(c) { // its name is in the bar
-		if actions != nil {
-			ui.Row(c).FillWidth().Wrap().Gap(8).AlignItems(ui.Center).Padding(0, 0, 14).Children(actions)
-		}
-		return
-	}
-	sz := float32(64)
-	gap := float32(24)
-	if short(c) {
+func (a *App) pageHead(p *palette, pg page, actions func()) {
+	cls := a.v.cls
+	sz, gap := float32(64), float32(24)
+	if cls.short {
 		sz, gap = 36, 14
-	} else if medium(c) {
+	} else if cls.medium {
 		sz, gap = 52, 20
 	}
-	ui.Row(c).Wrap().AlignItems(ui.End).Gap(12).Children(func() {
-		ui.Column(c).Grow(1).Gap(min(14, gap-4)).Children(func() {
-			label(c, titled(int(pg)+1, tr(pages[pg].name))).TextColor(p.muted)
-			display(c, tr(pages[pg].name)+".", sz).NoWrap()
+	ui.Row().Style(s.Wrap(true), s.Align(s.End), s.Gap(12)).Children(func() {
+		ui.Column().Style(s.Grow(1), s.Gap(min(14, gap-4))).Children(func() {
+			label(titled(int(pg)+1, tr(pages[pg].name)), p.muted)
+			if cur.heart {
+				ui.Row().Style(s.Align(s.Center), s.Gap(sz*0.16)).Children(func() {
+					display(tr(pages[pg].name), sz).Style(s.NoWrap(true))
+					heart(sz * 0.5)
+				})
+			} else {
+				display(tr(pages[pg].name)+".", sz).Style(s.NoWrap(true))
+			}
 		})
 		if actions != nil {
-			ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).Margin(0, 0, 4, 0).Children(actions)
+			ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center), s.Margin(0, 0, 4, 0)).Children(actions)
 		}
 	})
-	ui.Box(c).Height(gap)
-	hairline(c, p)
-}
-
-// section heads a part of a form: a number and a name over a rule.
-func section(c *ui.Context, p *palette, n int, name string) {
-	ui.Row(c).Gap(10).Margin(10, 0, 0, 0).Padding(0, 0, 8, 0).BorderWidth(0, 0, 1, 0).BorderColor(p.rule).Children(func() {
-		num(c, n, p.hot)
-		shown(ui.Text(c, name)).FontSize(20).LineHeight(1)
-	})
-}
-
-// field is a labelled input, ruled under.
-func field(c *ui.Context, p *palette, name string, v *string) ui.Element {
-	var in ui.Element
-	ui.Column(c.Key(name)).Gap(6).Children(func() {
-		label(c, name).TextColor(p.muted)
-		in = underline(c, p, v).Label(name)
-	})
-	return in
-}
-
-// underline is an input with a rule under it that inks as it takes the
-// focus.
-func underline(c *ui.Context, p *palette, v *string) ui.Element {
-	in := ui.TextInputBase(c, v).FontSize(14).Padding(6, 0)
-	col := p.rule
-	if in.Focused() {
-		col = p.hot
-	} else if in.Hovered() {
-		col = p.ink.Alpha(0.4)
-	}
-	return in.BorderWidth(0, 0, 1, 0).BorderColor(in.AnimateColor("rule", col, ui.Snappy))
-}
-
-// area is a labelled multi-line input.
-func area(c *ui.Context, p *palette, name string, v *string, hint string) {
-	ui.Column(c.Key(name)).Gap(6).Children(func() {
-		label(c, name).TextColor(p.muted)
-		ui.TextArea(c, v).Lines(2, 8).Font(mono).FontSize(12).Placeholder(hint).Label(name).
-			Capitalize(ui.CapitalizeNone).Autocorrect(false)
-	})
-}
-
-// iconButton is an icon that acts, its name in a tooltip.
-func iconButton(c *ui.Context, p *palette, ic, name string) bool {
-	sz := float32(30)
-	if mobile {
-		sz = 36
-	}
-	b := ui.Box(c.Key(ic)).Size(sz, sz).Radius(rad(5)).Center().Cursor(ui.CursorPointer).Focusable().Label(name).Tooltip(name)
-	hot := b.Hovered()
-	b.Background(b.AnimateColor("bg", p.ink.Alpha(0.07*b2f(hot || b.Pressed())), ui.Snappy))
-	b.Children(func() {
-		ui.Icon(c, icon[ic]).FontSize(15).TextColor(p.ink)
-	})
-	return b.Clicked()
-}
-
-func b2f(b bool) float32 {
-	if b {
-		return 1
-	}
-	return 0
-}
-
-// sheet makes panel a page over the window's right side: on a phone all of
-// it, sliding in whole, as a page pushed; it stays opaque as it moves, which
-// a phone's frame draws without a layer.
-func sheet(c *ui.Context, p *palette, panel ui.Element, narrow bool) {
-	if narrow {
-		w, _ := c.Size()
-		panel.FillWidth().FillHeight().Background(p.paper).
-			Transition(ui.ElementTransition{Duration: 280 * time.Millisecond, Ease: ui.EaseOut, Enter: &ui.Motion{X: w}, Exit: &ui.Motion{X: w}})
-		return
-	}
-	panel.Width(480).FillHeight().Background(p.paper).BorderWidth(0, 0, 0, cur.stroke).BorderColor(p.rule)
-	if cur.depth == soft {
-		panel.Shadow(-12, 0, 48, 0, ui.RGBA(0, 0, 0, 0.14))
-	}
-	panel.Transition(ui.ElementTransition{Animation: &ui.Smooth, Enter: &ui.Motion{X: 48, Opacity: 0}, Exit: &ui.Motion{X: 48, Opacity: 0}})
+	ui.Box().Style(s.Height(gap), s.NoShrink(true))
+	hairline(p)
 }

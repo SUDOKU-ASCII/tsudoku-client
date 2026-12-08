@@ -13,7 +13,6 @@ import (
 	"github.com/SUDOKU-ASCII/tsudoku-client/ctl"
 	"github.com/SUDOKU-ASCII/tsudoku-client/launch"
 	"github.com/SUDOKU-ASCII/tsudoku-client/sysnet"
-	"github.com/egoist/mygo"
 )
 
 // A session runs cores, one after another as the node or the settings
@@ -131,6 +130,7 @@ func (s *session) start(st *ctl.Start, password []byte, done func(error)) {
 			if done != nil {
 				done(err)
 			}
+			s.a.changed()
 		})
 	}()
 }
@@ -162,42 +162,33 @@ func (s *session) read(c *core) {
 			s.a.post(func() { s.ended(c, why) })
 			return
 		}
-		mygo.RunOnMain(func() {
-			win, panel := s.handle(c, &ev)
-			if win && s.a.win != nil {
-				s.a.win.Invalidate()
-			}
-			if panel && s.a.panel != nil {
-				s.a.panel.Invalidate()
-			}
-		})
+		s.a.post(func() { s.handle(c, &ev) })
 	}
 }
 
-// logsLater draws the Logs page again within a tenth of a second, so a
-// busy core does not draw it for every line, nor stall a scroll.
-func (s *session) logsLater(vis bool) {
-	if !vis || s.a.v.page != pageLogs || s.logsDue {
+// logsLater tells the views of the logs within a tenth of a second, so
+// a busy core does not have the list made again for every line, nor stall
+// a scroll.
+func (s *session) logsLater() {
+	if s.logsDue {
 		return
 	}
 	s.logsDue = true
 	time.AfterFunc(100*time.Millisecond, func() {
-		mygo.RunOnMain(func() {
+		s.a.post(func() {
 			s.logsDue = false
-			if s.a.win != nil {
-				s.a.win.Invalidate()
-			}
+			bump(s.a.t.logs)
 		})
 	})
 }
 
-// handle takes an event of c on the main thread, reporting which windows
-// need to draw again.
-func (s *session) handle(c *core, ev *ctl.Event) (win, panel bool) {
+// handle takes an event of c on the main thread, and tells the views
+// what it changed.
+func (s *session) handle(c *core, ev *ctl.Event) {
 	if s.cur != c {
-		return false, false
+		return
 	}
-	vis := !s.a.suspended && s.a.win != nil && s.a.win.IsVisible()
+	a := s.a
 	switch {
 	case ev.Ready != nil:
 		s.phase, s.ready = running, *ev.Ready
@@ -206,8 +197,8 @@ func (s *session) handle(c *core, ev *ctl.Event) (win, panel bool) {
 		}
 		s.applySystem()
 		s.send(ctl.Command{Lists: true})
-		s.a.started()
-		return !s.a.suspended, !s.a.suspended
+		a.started()
+		a.changed()
 	case ev.Traffic != nil:
 		t := ev.Traffic
 		du, dd := t.UpTotal-min(c.upTotal, t.UpTotal), t.DownTotal-min(c.downTotal, t.DownTotal)
@@ -223,47 +214,47 @@ func (s *session) handle(c *core, ev *ctl.Event) (win, panel bool) {
 		}
 		now := time.Now()
 		s.at = now
-		wasDirty := s.a.usage.dirty
-		s.a.usage.add(now, du, dd)
-		if s.a.usage.dirty {
-			if s.a.suspended {
-				s.a.saveUsage()
+		wasDirty := a.usage.dirty
+		a.usage.add(now, du, dd)
+		if a.usage.dirty {
+			if a.suspended {
+				a.saveUsage()
 			} else if !wasDirty {
-				s.a.armUsageSave()
+				a.armUsageSave()
 			}
 		}
-		s.a.tick()
-		// The phone's home draws on its clock's seconds (App.clock); the
-		// overview, a tablet's too, on the traffic's.
-		return vis && (s.a.v.page == pageOverview && !s.a.v.phone || s.a.v.page == pageUsage && (du > 0 || dd > 0)), !s.a.suspended && s.a.panel != nil
+		a.tick()
+		if a.watching() {
+			bump(a.t.traffic)
+			if du > 0 || dd > 0 {
+				bump(a.t.usage)
+			}
+		}
 	case ev.Log != nil:
 		s.logs.push(*ev.Log)
-		s.logsLater(vis)
+		s.logsLater()
 	case len(ev.Logs) > 0:
 		for _, l := range ev.Logs {
 			s.logs.push(l)
 		}
-		s.logsLater(vis)
+		s.logsLater()
 	case ev.Conns != nil:
 		s.conns = ev.Conns
-		return vis && s.a.v.page == pageConns, false
+		bump(a.t.conns)
 	case ev.Lists != nil:
 		s.lists = ev.Lists
-		return vis && s.a.v.page == pageRules, false
+		bump(a.t.lists)
 	case ev.Delay != nil && ev.Delay.ID != "":
-		s.a.tested(ev.Delay)
-		return vis && s.a.v.page == pageNodes, false
+		a.tested(ev.Delay)
 	case ev.Delay != nil:
 		s.delay, s.delaying = ev.Delay, false
-		return !s.a.suspended, !s.a.suspended
+		a.changed()
 	case ev.Mode != "" || ev.Level != "":
-		s.a.told(ev.Mode, ev.Level)
-		return !s.a.suspended, !s.a.suspended
+		a.told(ev.Mode, ev.Level)
 	case ev.Fatal != "":
 		s.err = ev.Fatal
-		return !s.a.suspended, !s.a.suspended
+		a.changed()
 	}
-	return false, false
 }
 
 // ended is c's end, without a successor.
@@ -290,6 +281,7 @@ func (s *session) ended(c *core, why string) {
 		s.err = "the core ended"
 	}
 	s.reset()
+	bump(s.a.t.logs)
 }
 
 // lastWords is why a core ended unasked, as it said: the first line, the
@@ -339,6 +331,7 @@ func (s *session) succeeded(c *core, st *ctl.Start, conn *ctl.Conn, err error) {
 	n := &core{conn: conn, root: c.root, tun: st.TUN, next: make(chan respawn, 1)}
 	s.cur, s.phase = n, starting
 	go s.read(n)
+	s.a.changed()
 }
 
 // respawn has the core start its successor with st, passing on root and
@@ -430,6 +423,9 @@ func (s *session) reset() {
 	s.rate = ring{}
 	s.a.untested("the core ended")
 	s.a.stopped()
+	s.a.changed()
+	bump(s.a.t.traffic)
+	bump(s.a.t.conns)
 }
 
 // send sends a command to the running core.

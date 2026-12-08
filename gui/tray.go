@@ -61,6 +61,7 @@ func (a *App) togglePanel() {
 	})
 	a.panel.OnClosed(func() { a.panel = nil; a.syncQuiet() })
 	a.syncQuiet()
+	a.armClock()
 }
 
 // syncTray shows the session's state on the icon (and on Android's

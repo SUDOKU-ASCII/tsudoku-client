@@ -6,6 +6,7 @@ import (
 	"github.com/SUDOKU-ASCII/tsudoku-client/ctl"
 	"github.com/SUDOKU-ASCII/tsudoku-client/vpn"
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -31,45 +32,22 @@ var pages = [...]struct{ name, icon string }{
 	{"Settings", "settings-2"},
 }
 
-// view is what the window shows, beyond the session.
+// view is what the window keeps beyond the session and the signals.
 type view struct {
-	page  page
-	phone bool // the last frame built the phone's interface, not the desktop's
-	sudo  sudoState
-	pw    string // the password as typed; emptied as it is given
+	phone bool // the view made last is the phone's, not the desktop's
+	cls   class
 
-	edit       *editor       // the node being edited, or nil
-	qr         string        // the ID of the node shared, or ""
-	apps       *appPicker    // Android per-app proxy sheet, or nil
-	cachedApps []vpn.AppInfo // installed Android apps, cached across opens
-	query      string        // the connections'
-	conns      ui.ListState
-	nodeList   ui.ListState
-	logs       ui.ListState
-	level      int // the logs shown: all, info and up, warnings and up, errors
-	usage      int // the usage page's span: 0 the last day, 1 the last month
-
-	usagePinned bool // a bar of the usage chart held by tap
-	usageBar    int
-
-	menuOpen   bool        // the node's menu (long press) shows
-	menuID     string      // the node it is of
-	actConns   bool        // the phone's activity tab shows connections, not logs
-	connIdx    []int       // the rows shown, reused
-	connTxt    [][2]string // the shown rows' text, by row, made as they are drawn
-	connAt     *ctl.Connection
-	connN      int
-	connQ      string
-	logIdx     []uint64 // the numbers of the logs shown
-	logSeq     uint64
-	logLevel   int
-	rules      string // the rules as edited
-	rulesDirty bool
-	prefs      *prefs // the settings as typed; nil, as saved
-	showSecret bool
-	lanIP      string
+	cachedApps []vpn.AppInfo         // installed Android apps, cached across opens
 	tests      map[string]*ctl.Delay // by node ID; nil while testing
-	puzzle     puzzle
+	puzzle     puzzle                //
+	prefs      *prefs                // the settings as typed
+	rules      *ui.Signal[string]    // the rules as edited
+	showSecret *ui.Signal[bool]      //
+	lanIP      *ui.Signal[string]    // this computer's address on its network
+	settingsY  float32               // how far the settings were scrolled, kept as the view is made anew
+	logIdx     []uint64              // the numbers of the logs shown
+	logSeq     uint64                //
+	logLevel   int                   //
 }
 
 const (
@@ -77,280 +55,302 @@ const (
 	railMediumWidth = 188
 )
 
-// compact reports whether a mobile screen is narrow, as a phone held upright,
-// which has its own interface (phone.go): tabs at the foot, one page at a time.
-// Desktop windows have a minimum width of 880 and always keep the desktop layout.
-func compact(c *ui.Context) bool {
-	if !mobile {
-		return false
-	}
-	w, _ := c.Size()
-	return w > 0 && w < 640
-}
-
-// medium reports whether a mobile screen is between a phone and a wide tablet,
-// as a tablet held upright, an unfolded foldable, or a phone on its side.
-func medium(c *ui.Context) bool {
-	if !mobile {
-		return false
-	}
-	w, _ := c.Size()
-	return w >= 640 && w < 960
-}
-
-// short reports whether vertical room on a mobile screen is tight, as on a
-// phone on its side or in split-screen.
-func short(c *ui.Context) bool {
-	if !mobile {
-		return false
-	}
-	_, h := c.Size()
-	return h > 0 && h < 500
-}
-
-func (a *App) view(c *ui.Context) {
-	p := look(c)
-	for _, m := range a.toasts {
+// view is the window's: made once, and anew as the skin, the language or
+// the size class of the screen changes, around what is open over the page
+// and the pages, which follow their signals.
+func (a *App) view() {
+	c := ui.Current()
+	a.toast = c.Toast
+	for _, m := range a.early {
 		c.Toast(m)
 	}
-	a.toasts = a.toasts[:0]
-	c.Root().Background(p.paper)
-	a.v.phone = compact(c)
-	// Android's back goes back to the overview; only from there does it
-	// leave. What is open over a page takes it first, and closes: on a
-	// phone it is in the page's tree (layer), and this closes it; on a
-	// tablet, a dialog, its own shortcut does, this standing by it, as
-	// mygo tells Android the back is the app's only for a shortcut of the
-	// window or the focus.
-	v := &a.v
-	over := v.edit != nil || v.qr != "" || v.apps != nil || v.menuOpen
-	if mobile && (v.page != pageOverview || over) {
-		c.OnWindowShortcut(0, ui.KeyBack, func() {
-			mygo.Haptics.Selection()
-			switch {
-			case over && !compact(c): // the dialog's own shortcut takes it
-			case v.edit != nil && v.edit.deleting:
-				v.edit.deleting = false
-			case v.edit != nil:
-				v.edit = nil
-			case v.qr != "":
-				v.qr = ""
-			case v.apps != nil:
-				v.apps = nil
-			case v.menuOpen:
-				v.menuOpen = false
-			case compact(c) && (v.page == pageRules || v.page == pageUsage):
-				a.goTo(pageSettings) // from a page of the settings, back to them
-			default:
-				a.goTo(pageOverview)
-			}
-		})
+	a.early = nil
+	themes := func() {
+		k := a.look.Get()
+		sk := skinOf(k.skin)
+		c.SetThemes(themeOf(sk, false), themeOf(sk, true))
 	}
+	ui.Effect(themes)
+	root := c.Root()
+	root.Draw(drawBackdrop)
+	ui.Watch(a.look.Get, func(lookKey, lookKey) { root.Repaint() })
 
-	paperGrain(c, p)
-	if compact(c) {
-		a.phone(c, p)
-		a.sudoDialog(c, p)
+	size := c.Size()
+	a.toasts(c)
+	key := ui.NewMemo(func() viewKey {
+		k := a.look.Get()
+		sz := size.Get()
+		return viewKey{skin: k.skin, zh: k.zh, class: classOf(sz.Width, sz.Height)}
+	})
+	ui.DynamicOn(key.Get, func(k viewKey) {
+		a.v.cls = k.class
+		a.v.phone = k.class.phone
+		p := pal
+		a.backKey()
+		if k.class.phone {
+			a.phone(p)
+		} else {
+			a.desktop(p)
+		}
+		a.sudoDialog(p)
+	})
+}
+
+// toasts are the window's messages: at its foot, above a phone's tabs
+// and the system's bars, a pill under a puffy skin.
+func (a *App) toasts(c *ui.Context) {
+	safe := c.SafeArea()
+	size := c.Size()
+	ui.ToastViewportBase(func(v ui.Element) {
+		v.Style(s.Position(s.Absolute), s.Left(16), s.Right(16), s.Align(s.Center), s.Gap(8), s.Bottom(func() s.Length {
+			in := safe.Get()
+			b := in.Bottom + 24
+			if mobile && size.Get().Width < 640 && in.Bottom <= keyboardUp {
+				b += 76 // the tabs
+			}
+			return s.Px(b)
+		}))
+	}, func(t ui.ToastParts) {
+		t.Root.Style(s.Padding(10, 18), s.MaxWidth(460), s.Background(s.Palette.Inverse), s.TextColor(s.Palette.InverseText),
+			s.Radius(func() float32 {
+				if skinOf(a.look.Get().skin).depth == puffy {
+					return 999
+				}
+				return 10 * skinOf(a.look.Get().skin).round
+			}),
+			s.Shadow(s.BoxShadow{Y: 6, Blur: 20, Color: s.RGBA(0, 0, 0, 0.18)}),
+			ui.Animate(&ui.Transition{Animation: ui.Snappy}), s.Enter(s.Y(16), s.Opacity(0)), s.Exit(s.Y(8), s.Opacity(0)))
+		if t.Type == "error" {
+			t.Root.Style(s.Background(s.Palette.Danger))
+		}
+		ui.Text(t.Title).Style(s.FontSize(13), s.FontWeight(s.Medium))
+	})
+}
+
+// backKey is Android's back: it goes back to the overview; only from
+// there does it leave. What is open over a page takes it first, as
+// Escape, and closes.
+func (a *App) backKey() {
+	if !mobile {
 		return
 	}
+	ui.Shortcut(0, ui.KeyBack, func() {
+		pg := a.page.Peek()
+		if pg == pageOverview {
+			return
+		}
+		mygo.Haptics.Selection()
+		if a.v.phone && (pg == pageRules || pg == pageUsage) {
+			a.goTo(pageSettings) // from a page of the settings, back to them
+			return
+		}
+		a.goTo(pageOverview)
+	})
+}
 
-	ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
-		a.rail(c, p)
-		ui.Box(c).Grow(1).Clip().Children(func() {
+// desktop is the rail of the pages beside the page shown.
+func (a *App) desktop(p *palette) {
+	c := ui.Current()
+	ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
+		a.rail(p)
+		ui.Box().Style(s.Grow(1), s.Overflow(s.Clip)).Children(func() {
 			if !mobile {
 				bar := c.TitleBar()
-				ui.Box(c).Absolute().Top(0).Left(0).Right(0).Height(max(bar.Height, 40)).DragWindow().ZIndex(1)
+				ui.Box().DragWindow().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.ZIndex(1),
+					s.Height(func() s.Length { return s.Px(max(bar.Get().Height, 40)) }))
 			}
-			ui.Column(c.Key(a.v.page)).Absolute().Fill().Transition(pageMotion).Children(func() {
-				a.pageView(c, p)
+			ui.DynamicOn(a.page.Get, func(pg page) {
+				ui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0), pageIn).Children(func() {
+					a.pageView(p, pg)
+				})
 			})
 		})
 	})
-	a.sudoDialog(c, p)
-}
-
-func (a *App) pageView(c *ui.Context, p *palette) {
-	switch a.v.page {
-	case pageOverview:
-		a.overview(c, p)
-	case pageNodes:
-		a.nodes(c, p)
-	case pageConns:
-		a.connsPage(c, p)
-	case pageRules:
-		a.rulesPage(c, p)
-	case pageLogs:
-		a.logsPage(c, p)
-	case pageUsage:
-		a.usagePage(c, p)
-	case pageSettings:
-		a.settingsPage(c, p)
+	a.editSheet(p)
+	a.shareDialog(p)
+	if mobile {
+		a.appsSheet(p)
 	}
 }
 
-var pageMotion = ui.ElementTransition{
-	Animation: &ui.Smooth,
-	Enter:     &ui.Motion{Y: 10},
-	Exit:      &ui.Motion{},
+// pageIn is how a page comes in: it rises a little as it shows; the one
+// it replaces goes at once, so that no frame draws two.
+var pageIn = s.Of(
+	ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 220 * time.Millisecond, Ease: ui.EaseOut}, ExitDuration: -1}),
+	s.Enter(s.Y(12), s.Opacity(0)),
+)
+
+func (a *App) pageView(p *palette, pg page) {
+	switch pg {
+	case pageOverview:
+		a.overview(p)
+	case pageNodes:
+		a.nodes(p)
+	case pageConns:
+		a.connsPage(p)
+	case pageRules:
+		a.rulesPage(p)
+	case pageLogs:
+		a.logsPage(p)
+	case pageUsage:
+		a.usagePage(p)
+	case pageSettings:
+		a.settingsPage(p)
+	}
 }
 
 // goTo shows pg, asking the core for what it shows.
 func (a *App) goTo(pg page) {
-	a.v.page = pg
+	a.page.Set(pg)
 	a.poll()
 }
 
 // poll asks the core for what the page shown lists.
 func (a *App) poll() {
-	switch a.v.page {
+	switch a.page.Peek() {
 	case pageConns:
 		a.ses.send(ctl.Command{Conns: true})
 	case pageRules:
 		a.ses.send(ctl.Command{Lists: true})
 	case pageSettings:
-		a.v.lanIP = lanIP()
+		if a.v.lanIP != nil {
+			a.v.lanIP.Set(lanIP())
+		}
 	}
 }
 
 // rail is the column of the wordmark, the pages and the state.
-func (a *App) rail(c *ui.Context, p *palette) {
+func (a *App) rail(p *palette) {
+	c := ui.Current()
+	cls := a.v.cls
 	rw := float32(railWidth)
-	if medium(c) {
+	if cls.medium {
 		rw = railMediumWidth
 	}
-	sh := short(c)
-	ui.Column(c).Width(rw).BorderWidth(0, 1, 0, 0).BorderColor(p.rule).Children(func() {
-		if !mobile {
+	ui.Column().Style(s.Width(rw), s.NoShrink(true), s.BorderWidth(0, 1, 0, 0), s.BorderColor(p.rule)).Children(func() {
+		switch {
+		case !mobile:
 			bar := c.TitleBar()
-			ui.Box(c).Height(max(bar.Height, 40)).DragWindow()
-		} else if sh {
-			ui.Box(c).Height(10)
-		} else {
-			ui.Box(c).Height(22)
+			ui.Box().DragWindow().Style(s.Height(func() s.Length { return s.Px(max(bar.Get().Height, 40)) }))
+		case cls.short:
+			ui.Box().Style(s.Height(10))
+		default:
+			ui.Box().Style(s.Height(22))
 		}
 		pt, px, pb := float32(14), float32(24), float32(36)
-		if medium(c) {
+		if cls.medium {
 			px, pb = 20, 28
 		}
-		if sh {
+		if cls.short {
 			pt, pb = 6, 14
 		}
-		brand := ui.Row(c).Padding(pt, px, pb).Gap(8).AlignItems(ui.Baseline)
+		brand := ui.Row().Style(s.Padding(pt, px, pb), s.Gap(8), s.Align(s.Baseline))
 		if !mobile {
 			brand.DragWindow()
 		}
 		brand.Children(func() {
 			sz := float32(30)
-			if sh {
+			if cls.short {
 				sz = 26
 			}
-			display(c, "tsudoku", sz).LetterSpacing(-0.6)
-			brandMark(c, p, sz)
+			display("tsudoku", sz).Style(s.LetterSpacing(-0.6))
+			brandMark(p, sz)
 		})
-		navList := func() {
-			ui.Column(c).Padding(0, 12).Gap(2).Children(func() {
+		nav := func() {
+			ui.Column().Style(s.Padding(0, 12), s.Gap(2)).Children(func() {
 				for i, pg := range pages {
-					if a.navItem(c, p, i, pg.name, pg.icon) {
-						if a.v.page != page(i) {
-							mygo.Haptics.Selection()
-						}
-						a.goTo(page(i))
-					}
+					a.navItem(p, page(i), pg.name, pg.icon)
 				}
 			})
 		}
-		if sh {
-			ui.Scroll(c).Grow(1).Children(navList)
+		if cls.short {
+			ui.ScrollView().Style(s.Grow(1)).Children(nav)
 		} else {
-			navList()
-			ui.Spacer(c)
+			nav()
+			ui.Spacer()
 		}
-		a.railStatus(c, p)
+		a.railStatus(p)
 	})
 }
 
-func (a *App) navItem(c *ui.Context, p *palette, i int, name, ic string) bool {
-	c = c.Key(i)
-	on := a.v.page == page(i)
+func (a *App) navItem(p *palette, pg page, name, ic string) {
+	cls := a.v.cls
 	h := float32(34)
-	if mobile && !short(c) {
+	if mobile && !cls.short {
 		h = 40
-	} else if short(c) {
+	} else if cls.short {
 		h = 32
 	}
-	row := ui.Row(c).Height(h).Padding(0, 12).Gap(12).Radius(rad(5)).Cursor(ui.CursorPointer).Focusable().Label(tr(name))
-	hot := row.Hovered() || row.Pressed()
-	bg := ui.Transparent
-	switch {
-	case on:
-		bg = p.ink.Alpha(0.06)
-	case hot:
-		bg = p.ink.Alpha(0.035)
+	on := func() bool { return a.page.Get() == pg }
+	row := ui.Row().Focusable().Role(ui.RoleTab).Label(tr(name)).Checked(on).Group().Style(
+		s.Height(h), s.Padding(0, 12), s.Gap(12), s.Radius(pill(h, 5)), s.Cursor(s.CursorPointer),
+		s.TextColor(p.muted), s.Background(p.ink.Alpha(0)),
+		s.Hover(s.Background(p.ink.Alpha(0.035)), s.TextColor(p.ink)),
+		s.Pressed(s.Background(p.ink.Alpha(0.06))),
+		s.Checked(s.Background(p.ink.Alpha(0.06)), s.TextColor(p.ink)),
+		colorsTo,
+	)
+	puff := cur.depth == puffy
+	if puff { // the page shown on a pill of the flag
+		row.Style(s.Checked(s.Background(p.accent), ui.GradientFill(flagGradient), s.TextColor(p.onAccent),
+			s.Shadow(s.BoxShadow{Y: 3, Blur: 10, Color: p.hot.Alpha(0.22)})))
 	}
-	block := on && cur.depth == hard // neobrutalism's: the accent, framed, over its shadow
-	if block {
-		bg = p.accent
-		row.Border(cur.stroke, p.ink).Shadow(3, 3, 0, 0, p.ink)
-	}
-	row.Background(row.AnimateColor("bg", bg, ui.Snappy))
-	ink := p.muted
-	if on || hot {
-		ink = p.ink
-	}
-	if block {
-		ink = p.onAccent
-	}
-	ink = row.AnimateColor("ink", ink, ui.Snappy)
-	mark := float32(0)
-	if on {
-		mark = 1
-	}
-	mark = row.AnimateTo("mark", mark, ui.Snappy)
 	row.Children(func() {
-		if on && !block {
-			ui.Box(c.Key("mark")).Absolute().Left(0).Top((h-14)/2).Size(2, 14).Background(p.accent).
-				Transition(ui.ElementTransition{Animation: &ui.Snappy, Match: marker{"nav"}})
+		if !puff {
+			ui.Show(on, func() {
+				ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Top((h-14)/2), s.Width(2), s.Height(14), s.Background(p.accent),
+					ui.Animate(&ui.Transition{Animation: ui.Snappy, Match: marker{"nav"}}))
+			})
 		}
-		nc := p.muted
-		if block {
-			nc = p.onAccent
-		}
-		num(c, i+1, nc).Opacity(0.8)
-		ui.Text(c, tr(name)).FontSize(13).FontWeight(500).TextColor(ink).Grow(1).SingleLine()
-		ui.Icon(c, icon[ic]).FontSize(14).TextColor(ink).Opacity(0.4 + 0.6*mark)
+		numIn(int(pg) + 1).Style(s.Opacity(0.7))
+		ui.Text(tr(name)).Style(s.FontSize(13), s.FontWeight(s.Medium), s.Grow(1), s.SingleLine(true))
+		ui.Icon(icon[ic]).Style(s.FontSize(14), s.Opacity(0.4), s.When(on, s.Opacity(1)), colorsTo)
 	})
-	return row.Clicked()
+	row.OnClick(func() {
+		if a.page.Peek() != pg {
+			mygo.Haptics.Selection()
+		}
+		a.goTo(pg)
+	})
 }
 
 // railStatus is the state at the foot of the rail: a mark, what the
 // session does, and through which node.
-func (a *App) railStatus(c *ui.Context, p *palette) {
-	s := a.ses
+func (a *App) railStatus(p *palette) {
+	cls := a.v.cls
 	px, py := float32(24), float32(16)
-	if medium(c) {
+	if cls.medium {
 		px = 20
 	}
-	if short(c) {
+	if cls.short {
 		py = 10
 	}
-	ui.Column(c).Padding(py, px, py+4).Gap(6).BorderWidth(1, 0, 0, 0).BorderColor(p.rule).Children(func() {
-		ui.Row(c).Gap(8).Children(func() {
-			dot := ui.Box(c).Size(6, 6)
-			col := p.muted.Alpha(0.55)
-			switch s.phase {
-			case running:
-				col = p.accent
-			case starting:
-				col = p.accent.Alpha(0.3 + 0.7*pulse(dot, "pulse", 1200*time.Millisecond))
-			}
-			dot.Background(col)
-			label(c, tr(phaseName[s.phase])).TextColor(p.ink)
+	ui.Column().Style(s.Padding(py, px, py+4), s.Gap(6), s.BorderWidth(1, 0, 0, 0), s.BorderColor(p.rule)).Children(func() {
+		ui.Row().Style(s.Gap(8)).Children(func() {
+			a.stateDot(p, 6)
+			labelFn(func() string { return tr(phaseName[a.phase()]) }, p.ink)
 		})
-		name := tr("No node")
-		if n := a.st.Node(a.st.Current); n != nil {
-			name = n.Name
-		}
-		ui.Text(c, name).FontSize(12).TextColor(p.muted).SingleLine()
+		ui.Text(func() string {
+			if n := a.node(); n != nil {
+				return n.Name
+			}
+			return tr("No node")
+		}).Style(s.FontSize(12), s.TextColor(p.muted), s.SingleLine(true))
+	})
+}
+
+// stateDot is a mark of the session's state: faint offline, the accent
+// connected, breathing as it connects.
+func (a *App) stateDot(p *palette, d float32) {
+	st := s.Of(s.Width(d), s.Height(d), s.NoShrink(true), s.Background(p.muted.Alpha(0.55)),
+		s.When(func() bool { return a.phase() == running }, s.Background(p.accent)), colorsTo)
+	if cur.depth == puffy {
+		st = s.Of(st, s.Radius(d/2))
+	}
+	ui.Show(func() bool { return a.phase() == starting }, func() {
+		ui.Box().Style(st, s.Background(p.accent), breathe(0.3))
+	}, func() {
+		ui.Box().Style(st)
 	})
 }
 

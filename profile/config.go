@@ -23,13 +23,14 @@ type Config struct {
 	Log         string  `json:"log,omitempty"`   // error, warn, info or debug
 	API         API     `json:"api,omitzero"`    // mihomo's API
 
-	Server    string            `json:"server,omitempty"`     // host:port, or where to reach httpht.host
-	ServerKey string            `json:"server-key,omitempty"` // the server's public key
-	Conns     int               `json:"conns,omitempty"`      // sessions in the pool
-	Mode      string            `json:"mode,omitempty"`       // pac, global or direct
-	Rules     []string          `json:"rules,omitempty"`      // lists and rules; absent: route.Default
-	DNS       []string          `json:"dns,omitempty"`        // DoH servers; absent: doh.Servers
-	Expose    map[string]string `json:"expose,omitempty"`     // name: host:port, served on the server's reverse port
+	Server     string            `json:"server,omitempty"`      // host:port, or where to reach httpht.host
+	ServerKey  string            `json:"server-key,omitempty"`  // the server's public key
+	LowEntropy bool              `json:"low-entropy,omitempty"` // the session in the low-entropy layout
+	Conns      int               `json:"conns,omitempty"`       // sessions in the pool
+	Mode       string            `json:"mode,omitempty"`        // pac, global or direct
+	Rules      []string          `json:"rules,omitempty"`       // lists and rules; absent: route.Default
+	DNS        []string          `json:"dns,omitempty"`         // DoH servers; absent: doh.Servers
+	Expose     map[string]string `json:"expose,omitempty"`      // name: host:port, served on the server's reverse port
 }
 
 type HTTPHT struct {
