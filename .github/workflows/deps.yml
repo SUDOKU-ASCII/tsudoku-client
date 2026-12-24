@@ -20,8 +20,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/go
-        with:
-          token: ${{ secrets.TSUDOKU_TOKEN }}
       - id: update
         run: |
           go get -u -t ./...

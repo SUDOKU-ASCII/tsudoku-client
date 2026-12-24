@@ -2,9 +2,7 @@ name: ci
 
 # The tests on Linux and Windows, and an Android build check: a pull
 # request's, and the deps update's. macOS is not here: GitHub's runners for
-# it are slow to come by, and its app is built by hand (README, Build).
-# TSUDOKU_TOKEN is a secret that reads the private SUDOKU-ASCII/tsudoku: a
-# fine-grained token, its contents read only.
+# it are slow to come by; release builds its app.
 on:
   pull_request:
   workflow_call: # by deps before it commits its update
@@ -36,8 +34,6 @@ jobs:
         with:
           name: ${{ inputs.deps }}
       - uses: ./.github/actions/go
-        with:
-          token: ${{ secrets.TSUDOKU_TOKEN }}
       - if: runner.os == 'Linux'
         run: |
           test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
@@ -55,7 +51,5 @@ jobs:
         with:
           name: ${{ inputs.deps }}
       - uses: ./.github/actions/go
-        with:
-          token: ${{ secrets.TSUDOKU_TOKEN }}
       - uses: ./.github/actions/android
       - run: make app PLATFORMS=android/arm64

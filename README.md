@@ -15,7 +15,7 @@ Releases have, for each version:
 
 | | |
 |---|---|
-| macOS 12 and later | `tsudoku-*.dmg`, one app for Intel and Apple silicon |
+| macOS 13 and later | `tsudoku-*.dmg`, one app for Intel and Apple silicon |
 | Windows 10 and later | `tsudoku-*-setup-*.exe`, x64 and Arm64 |
 | Linux | `.deb`, `.rpm` and `.tar.gz`, x86-64 and Arm64 |
 | Android 8.0 and later | `tsudoku-*.apk`, Arm64 |
@@ -92,7 +92,7 @@ Android.
 
 ## Build
 
-Go 1.27 or later, and access to the tsudoku module:
+Go 1.27 or later:
 
 ```sh
 make test                         # gofmt, vet, mygo vet, tests
@@ -101,28 +101,22 @@ make app PLATFORMS=darwin/arm64   # one
 make app PLATFORMS=android/arm64  # Android .apk (needs Android SDK, NDK, Java 17)
 ```
 
+The protocol, the routing and the DNS come from the upstream
+[tsudoku](https://github.com/SUDOKU-ASCII/tsudoku) module, which Go
+fetches as any other; its README sets up a server.
+
 `make app` builds the core for each desktop platform into `resources/`,
 then the app with mygo, which ships the core beside it. Windows installers
 need NSIS (`makensis`); without it, mygo builds the executable only.
 Android builds need Java 17 and an Android SDK (`ANDROID_HOME`) with API 36
 and an NDK.
 
-A tag `v*` that matches the version in `mygo.json` builds the Windows,
-Linux and Android apps in GitHub Actions into a draft release, with
-SHA-256 sums; the sums wait for the macOS app, built on a Mac and
-uploaded to the draft by hand, which publishes it once all are up:
-
-```sh
-make app PLATFORMS=darwin/universal
-gh release upload v1.0.0-rc10 build/darwin-universal/*.dmg
-```
-
-The workflows
-read the private tsudoku module with the secret `TSUDOKU_TOKEN`, a token
-that can read its contents; if `ANDROID_KEYSTORE` (base64) and
-`ANDROID_KEYSTORE_PASSWORD` (and optionally `ANDROID_KEY_ALIAS`, default
-`tsudoku`, and `ANDROID_KEY_PASSWORD`) are set, the `.apk` is signed with
-that upload key.
+A tag `v*` that matches the version in `mygo.json` builds the macOS,
+Windows, Linux and Android apps in GitHub Actions into a draft release,
+with SHA-256 sums; the draft is published once every app is up. If the
+secrets `ANDROID_KEYSTORE` (base64) and `ANDROID_KEYSTORE_PASSWORD` (and
+optionally `ANDROID_KEY_ALIAS`, default `tsudoku`, and
+`ANDROID_KEY_PASSWORD`) are set, the `.apk` is signed with that upload key.
 
 ## License
 

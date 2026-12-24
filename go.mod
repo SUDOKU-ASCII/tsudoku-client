@@ -6,7 +6,7 @@ toolchain go1.27.4
 
 require (
 	github.com/SUDOKU-ASCII/tsudoku v0.0.0-20261207181059-014ef7b2a938
-	github.com/egoist/mygo v1.0.0-beta.7
+	github.com/egoist/mygo v1.0.0-beta.15
 	github.com/sagernet/quic-go v0.66.0-sing-box-mod.1
 	github.com/sagernet/sing v0.9.7-0.20261206004715-de294b3b5cc2
 	github.com/sagernet/sing-tun v0.9.7-0.20261208115507-8bea429fe24d

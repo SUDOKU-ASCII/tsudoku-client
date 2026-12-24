@@ -8,7 +8,7 @@
   "out": "build",
   "urlSchemes": ["tsudoku", "sudoku"],
   "resourcesExclude": ["icon.svg", "icon-foreground.png"],
-  "macos": { "minimumSystemVersion": "12.0" },
+  "macos": { "minimumSystemVersion": "13.0" },
   "linux": {
     "maintainer": "saba <tameemtakouan@hotmail.com>",
     "comment": "The client of tsudoku",

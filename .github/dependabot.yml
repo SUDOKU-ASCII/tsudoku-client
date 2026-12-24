@@ -1,4 +1,4 @@
-# Go modules (including sing-tun, sing and the private tsudoku, pinned to
+# Go modules (including sing-tun, sing and tsudoku, pinned to
 # branch commits) are updated and tested by .github/workflows/deps.yml;
 # Dependabot keeps the workflow actions current.
 version: 2

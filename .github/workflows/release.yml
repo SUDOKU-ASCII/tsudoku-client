@@ -1,12 +1,10 @@
 name: release
 
-# On a tag v*, as mygo.json's version: build the apps of Windows, Linux and
-# Android, on runners of their own, into a release with their SHA-256 sums,
-# a draft until all are up; a pre-release if the tag has a suffix, as
-# v0.2.0-rc1. The macOS app is built by hand on a Mac, as the README says,
-# and uploaded to the draft before its sums: they wait for it. Desktop apps
-# are not signed (macOS's ad hoc); the Android APK is signed with
-# ANDROID_KEYSTORE if set, else the debug key.
+# On a tag v*, as mygo.json's version: build the apps of macOS, Windows,
+# Linux and Android, on runners of their own, into a release with their
+# SHA-256 sums, a draft until all are up; a pre-release if the tag has a
+# suffix, as v0.2.0-rc1. Desktop apps are not signed (macOS's ad hoc); the
+# Android APK is signed with ANDROID_KEYSTORE if set, else the debug key.
 on:
   push:
     tags: ["v*"]
@@ -35,20 +33,20 @@ jobs:
     needs: draft
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     permissions:
       contents: write
     strategy:
       fail-fast: false
       matrix:
         include:
+          - { name: macOS, os: macos-latest, platforms: darwin/universal }
           - { name: Windows, os: ubuntu-latest, platforms: windows/amd64 windows/arm64 }
           - { name: Linux, os: ubuntu-latest, platforms: linux/amd64 linux/arm64 }
           - { name: Android, os: ubuntu-latest, platforms: android/arm64 }
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/go
-        with:
-          token: ${{ secrets.TSUDOKU_TOKEN }}
       - if: matrix.name == 'Windows'
         run: sudo apt-get update && sudo apt-get install -y nsis
       - if: matrix.name == 'Android'
@@ -85,13 +83,15 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # The macOS app comes from a Mac, after the tag: wait for it, as
-          # a release without it is not one to show.
-          have() { gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name'; }
-          for _ in $(seq 80); do have | grep -q '\.dmg$' && break; sleep 30; done
           mkdir dist && cd dist
           gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --skip-existing
-          test -n "$(ls ./*.dmg 2>/dev/null)"
+          # Published only with every platform's app up, as each build
+          # job's files.
+          for want in '*.dmg' '*-setup-*-amd64.exe' '*-setup-*-arm64.exe' \
+            '*_amd64.deb' '*_arm64.deb' '*.x86_64.rpm' '*.aarch64.rpm' \
+            '*-linux-amd64.tar.gz' '*-linux-arm64.tar.gz' '*.apk'; do
+            compgen -G "$want" > /dev/null || { echo "::error::The release has no $want"; exit 1; }
+          done
           rm -f SHA256SUMS
           sha256sum * > SHA256SUMS
           gh release upload "$GITHUB_REF_NAME" SHA256SUMS --repo "$GITHUB_REPOSITORY" --clobber
